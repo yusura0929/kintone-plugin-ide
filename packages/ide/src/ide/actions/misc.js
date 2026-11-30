@@ -2,8 +2,6 @@
 import { F } from '../../config.js';
 import { api } from '../../kintone/api.js';
 import { readPackageJson } from '../../npm/registry.js';
-import { isBinary } from '../../util/bytes.js';
-import { isVendor } from '../../util/path.js';
 
 export function setupMisc(ctx) {
   const { state, log, appId, recordId } = ctx;
@@ -20,21 +18,6 @@ export function setupMisc(ctx) {
     writeJson('manifest.json', manifest);
     if (files.has('package.json')) { const pkg = readPackageJson(files); pkg.version = String(next); writeJson('package.json', pkg); }
     log.ok(`バージョン: ${a}.${b}.${c} → ${next}`);
-  }
-
-  function grep(pattern, { all = false } = {}) {
-    if (!pattern) { log.warn('grep <文字列 または /正規表現/> [--all で node_modules も]'); return; }
-    const re = /^\/.+\/[gimsuy]*$/.test(pattern)
-      ? new RegExp(pattern.slice(1, pattern.lastIndexOf('/')), pattern.slice(pattern.lastIndexOf('/') + 1).replace('g', '') + 'g')
-      : new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-    let n = 0;
-    for (const [p, text] of [...files].sort()) {
-      if (isBinary(text) || (!all && isVendor(p))) continue;
-      text.split('\n').forEach((line, i) => {
-        for (const m of line.matchAll(re)) { if (n++ < 200) log.plain(`${p}:${i + 1}:${m.index + 1}  ${line.trim().slice(0, 120)}`); }
-      });
-    }
-    log.info(n ? `${n} 件${n > 200 ? '(先頭200件を表示)' : ''}` : '見つかりませんでした');
   }
 
   const pluginId = () => ctx.record[F.id] && ctx.record[F.id].value;
@@ -70,5 +53,5 @@ export function setupMisc(ctx) {
     if (!comments.length) log.info('履歴はまだありません');
     for (const c of comments) log.plain(`${new Date(c.createdAt).toLocaleString()}  ${c.text.split('\n')[0]}`);
   }
-  Object.assign(ctx, { bumpVersion, grep, pluginList, pluginApps, pluginUninstall, setTestApp, history });
+  Object.assign(ctx, { bumpVersion, pluginList, pluginApps, pluginUninstall, setTestApp, history });
 }

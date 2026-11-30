@@ -9,7 +9,8 @@ export const toBytes = (text) => (isBinary(text) ? unb64(text.slice(BINARY_PREFI
 export const looksBinary = (u8) => {
   const n = Math.min(u8.length, 4000);
   for (let i = 0; i < n; i++) if (u8[i] === 0) return true;
-  try { new TextDecoder('utf-8', { fatal: true }).decode(u8.subarray(0, n)); return false; } catch { return true; }
+  // 全体で確かめる(途中で切ると、日本語の文字が途中で切れて「バイナリ」に見えてしまう)
+  try { new TextDecoder('utf-8', { fatal: true }).decode(u8); return false; } catch { return true; }
 };
 export const fromBytes = (u8) => (looksBinary(u8) ? BINARY_PREFIX + b64(u8) : dec.decode(u8));
 export const kb = (n) => `${(n / 1024).toFixed(1)} KB`;

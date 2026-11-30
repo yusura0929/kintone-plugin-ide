@@ -1,7 +1,8 @@
 # タグを push すると、そのパッケージを npm に「段階公開」する。
 #   signer-v0.1.0  → packages/web-signer             (kintone-plugin-web-signer)
 #   esbuild-v0.1.0 → packages/esbuild-plugin-browser (esbuild-plugin-browser)
-#   ide-v0.4.0     → packages/ide                    (kintone-plugin-ide)
+#   kit-v0.1.0     → packages/web-ide-kit            (web-ide-kit)
+#   ide-v0.5.0     → packages/ide                    (kintone-plugin-ide)
 #   v0.4.0         → packages/ide(前の形のタグ)
 # 公開されるのは、npmjs.com で持ち主が承認(2段階認証)したあと。トークンは使わない(Trusted Publishing / OIDC)。
 name: Publish
@@ -11,6 +12,7 @@ on:
     tags:
       - 'signer-v*'
       - 'esbuild-v*'
+      - 'kit-v*'
       - 'ide-v*'
       - 'v*'
 
@@ -35,6 +37,7 @@ jobs:
           case "$GITHUB_REF_NAME" in
             signer-v*)  dir=packages/web-signer;            ver=${GITHUB_REF_NAME#signer-v} ;;
             esbuild-v*) dir=packages/esbuild-plugin-browser; ver=${GITHUB_REF_NAME#esbuild-v} ;;
+            kit-v*)     dir=packages/web-ide-kit;            ver=${GITHUB_REF_NAME#kit-v} ;;
             ide-v*)     dir=packages/ide;                    ver=${GITHUB_REF_NAME#ide-v} ;;
             v*)         dir=packages/ide;                    ver=${GITHUB_REF_NAME#v} ;;
             *) echo "知らないタグ: $GITHUB_REF_NAME"; exit 1 ;;

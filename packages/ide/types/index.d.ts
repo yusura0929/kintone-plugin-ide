@@ -9,8 +9,6 @@ export interface FieldCodes {
   id?: string;
   /** 数値: テスト用アプリのID(既定: test_app) */
   testApp?: string;
-  /** 前の版のサブテーブル(移行用) */
-  legacy?: { files?: string; path?: string; content?: string } | null;
 }
 
 export interface SetupOptions {
@@ -18,8 +16,6 @@ export interface SetupOptions {
   installHosts?: string[];
   /** アプリのフィールドコード */
   fields?: FieldCodes;
-  /** エディタのテーマ(modern-monaco / Shiki のテーマ名) */
-  theme?: string;
   /** 外部ライブラリの URL を差し替える(社内に置いたものを使う場合など) */
   cdn?: Record<string, unknown>;
 }

@@ -1,6 +1,5 @@
 // 最初に開いた時(ファイルが無い時)に入れるサンプル: TypeScript + npm + 複数ファイル + 設定画面 + CSS
 import { BINARY_PREFIX } from '../config.js';
-import { DEFAULT_TSCONFIG } from './workspace-fs.js';
 
 const ICON = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGMwnvmfJMQwqmFUw/DVAAA4MssQTFf6UAAAAABJRU5ErkJggg==';
 export const SAMPLE = {
@@ -66,7 +65,6 @@ export const SAMPLE = {
     '',
   ].join('\n'),
   // kintone の型は @kintone/dts-gen を URL のまま読む(エディタの補完・型チェック用。ビルドには関係しない)
-  'tsconfig.json': DEFAULT_TSCONFIG,
   'image/icon.png': BINARY_PREFIX + ICON,
 };
 
@@ -77,7 +75,6 @@ const pkgFor = (name, deps) => JSON.stringify({ name, version: '0.1.0', private:
 const common = {
   'src/config.ts': SAMPLE['src/config.ts'],
   'html/config.html': SAMPLE['html/config.html'],
-  'tsconfig.json': DEFAULT_TSCONFIG,
   'image/icon.png': SAMPLE['image/icon.png'],
 };
 const mountTs = (importLine, mountLine) => [

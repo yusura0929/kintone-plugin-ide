@@ -5,6 +5,7 @@
   "workspaces": [
     "packages/web-signer",
     "packages/esbuild-plugin-browser",
+    "packages/web-ide-kit",
     "packages/ide"
   ],
   "scripts": {

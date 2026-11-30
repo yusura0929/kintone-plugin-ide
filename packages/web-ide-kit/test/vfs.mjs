@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { VFS } from '../src/vfs.js';
+const v = new VFS([['src/a.ts', 'a'], ['src/lib/b.ts', 'b'], ['README.md', '#'], ['img/x.png', new Uint8Array([0, 1, 2])]]);
+assert.deepEqual(v.list('').map((e) => e.name), ['img', 'src', 'README.md']);
+assert.deepEqual(v.list('src').map((e) => e.name), ['lib', 'a.ts']);
+const seen = [];
+v.onChange((c) => seen.push(...c));
+v.rename('src/lib', 'src/util');
+assert.ok(v.isFile('src/util/b.ts') && !v.isDir('src/lib'));
+v.remove('src/util/b.ts');
+assert.ok(v.isDir('src/util'), 'folders stay after their last file goes');
+v.mkdir('empty/deep');
+const z = v.toZip();
+const w = new VFS(); w.loadZip(z);
+assert.ok(w.isDir('empty/deep') && w.read('img/x.png') instanceof Uint8Array && w.read('README.md') === '#');
+await new Promise((r) => setTimeout(r));
+assert.ok(seen.some((c) => c.type === 'rename' && c.from === 'src/lib/b.ts'));
+// 大きいプロジェクト
+const big = new VFS();
+let t = performance.now();
+big.batch(() => { for (let i = 0; i < 50000; i++) big.write(`pkg${i % 50}/dir${i % 500}/f${i}.ts`, 'x'); });
+const tw = performance.now() - t; t = performance.now();
+for (let i = 0; i < 1000; i++) big.list('pkg3');
+console.log(`vfs ok  write 50k: ${tw.toFixed(0)}ms, list x1000: ${(performance.now() - t).toFixed(0)}ms`);

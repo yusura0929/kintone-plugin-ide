@@ -1,0 +1,81 @@
+{
+  "name": "web-ide-kit",
+  "version": "0.1.0",
+  "description": "An embeddable browser IDE — file tree, virtual file system, Monaco editor, terminal, Vue / Svelte / YAML language services — that works without cross-origin isolation.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./vfs": {
+      "import": "./src/vfs.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/vfs.mjs",
+    "prepublishOnly": "node build.mjs"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "monaco-editor": "0.58.0",
+    "dockview-core": "8.11.0",
+    "@xterm/xterm": "5.5.0",
+    "@xterm/addon-fit": "0.10.0",
+    "xterm-readline": "1.1.2",
+    "emmet-monaco-es": "5.7.0",
+    "dockview": "8.11.0",
+    "monaco-yaml": "5.5.1",
+    "@volar/monaco": "2.4.31",
+    "@volar/jsdelivr": "2.4.31",
+    "@vue/language-service": "3.3.14",
+    "@vue/language-core": "3.3.14",
+    "typescript": "5.9.3",
+    "svelte2tsx": "0.7.63",
+    "svelte": "5.59.2",
+    "vscode-uri": "3.1.0",
+    "@vue/typescript-plugin": "3.3.14",
+    "volar-service-typescript": "0.0.71"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yusura0929/kintone-plugin-ide.git",
+    "directory": "packages/web-ide-kit"
+  },
+  "homepage": "https://github.com/yusura0929/kintone-plugin-ide/tree/main/packages/web-ide-kit#readme",
+  "keywords": [
+    "browser-ide",
+    "esbuild-wasm",
+    "file-tree",
+    "ide",
+    "monaco",
+    "no-cross-origin-isolation",
+    "shadow-dom",
+    "svelte",
+    "terminal",
+    "virtual-file-system",
+    "volar",
+    "vue",
+    "xterm",
+    "yaml"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "bugs": {
+    "url": "https://github.com/yusura0929/kintone-plugin-ide/issues"
+  }
+}

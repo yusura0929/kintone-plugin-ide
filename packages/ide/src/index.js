@@ -4,7 +4,7 @@
  *
  *   使い方(アプリの「JavaScript / CSSでカスタマイズ」に入れる数行):
  *     (async () => {
- *       const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.4.0');
+ *       const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.5.0');
  *       setup({ installHosts: ['example.cybozu.com'] });
  *     })();
  */
@@ -29,7 +29,7 @@ function attach() {
     b.onclick = open;
     space.append(b);
   }
-  if (/[?&#]ide=1\b/.test(location.href) && !document.querySelector('.kpi-root')) setTimeout(open, 0);
+  if (/[?&#]ide=1\b/.test(location.href) && !document.querySelector('.wik-host, .wik-root')) setTimeout(open, 0);
 }
 
 let registered = false;

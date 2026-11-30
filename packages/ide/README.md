@@ -1,7 +1,8 @@
 # kintone-plugin-ide
 
 kintone のレコード1件を、プラグイン1つの開発環境にする。
-エディタ(modern-monaco)・ファイルツリー・ターミナル・npm・esbuild のビルド・署名・インストールまで、ブラウザだけで完結する。
+エディタ・ファイルツリー・ターミナル・npm・esbuild のビルド・署名・インストールまで、ブラウザだけで完結する。
+画面は [web-ide-kit](../web-ide-kit)(VS Code に近い操作。クロスオリジン分離が要らないので kintone の中で動く)。
 
 ## 使い方
 
@@ -9,7 +10,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 
 ```js
 (async () => {
-  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.4.0');
+  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.5.0');
   setup({
     installHosts: ['example.cybozu.com'], // インストールしてよい環境
     // fields: { source: 'source_zip', key: 'private_key' }, // フィールドコードを変えたとき
@@ -17,8 +18,8 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 })();
 ```
 
-- バージョンは必ず固定して読む(`@0.4.0`)。範囲で読むと、公開のたびに動きが変わる
-- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.4.0/+esm`
+- バージョンは必ず固定して読む(`@0.5.0`)。範囲で読むと、公開のたびに動きが変わる
+- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.5.0/+esm`
 - 1ファイル版: `dist/kintone-plugin-ide.iife.js` を入れて、別のファイルで `KintonePluginIDE.setup({ ... })`
 
 ## アプリに要るフィールド
@@ -29,7 +30,14 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 | private_key | 添付ファイル | 秘密鍵(.ppk)。空なら最初のパッケージで作る。閲覧権限を絞ること |
 | plugin_zip | 添付ファイル | 最後に作ったプラグイン |
 | plugin_id | 文字列(1行) | プラグインID |
-| test_app | 数値 | インストール後に反映するアプリ(任意) |
+| test_app | 数値 | 反映先のアプリ(任意) |
+
+## 反映のしかた
+
+状態バーのボタン(またはターミナルの `target plugin` / `target customize`)で、レコードごとに選ぶ。
+
+- **プラグイン**: 署名してインストールし、テスト用アプリに追加して反映する
+- **JS/CSS カスタマイズ**: テスト用アプリの「JavaScript / CSSでカスタマイズ」に、ビルドした JS / CSS を直接入れて反映する。アプリにある、ほかのファイルや URL はそのまま残す(前に置く)。設定画面(config)は使えない
 
 ## 画面を使わない部品
 
@@ -60,8 +68,11 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 
 ## エディタ
 
-- kintone の型(@kintone/dts-gen)と、package.json の依存の型が最初から効く。自分で `tsconfig.json` を置けばそちらが優先。
-- 拡張子を省いた相対 import(`./lib/banner`)も型が通る。
+- kintone の型(@kintone/dts-gen)と、package.json の依存の型が最初から効く。プロジェクトに `tsconfig.json` があれば、その compilerOptions も使う
+- `.vue` / `.svelte` も型・補完・ホバー・定義へ移動が効く(Volar)。`.yaml` は文法チェックと整形
+- 右クリックで、名前の変更(その場で)・複製・削除・ダウンロード(フォルダは zip)・保存した内容との比較
+- Ctrl/Cmd+P でファイルへ移動、状態バーの ◐ で配色テーマ
+- 画面は Shadow DOM の中にあるので、ほかのカスタマイズの CSS の影響を受けない
 
 ## node_modules の扱い
 
