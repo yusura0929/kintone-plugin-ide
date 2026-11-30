@@ -1,11 +1,17 @@
-# v* のタグを push すると、npm に「段階公開」する。
-# 公開されるのは、npmjs.com で持ち主が承認(2段階認証)したあと。
-# トークンは使わない(npm の Trusted Publishing / OIDC)。
+# タグを push すると、そのパッケージを npm に「段階公開」する。
+#   signer-v0.1.0  → packages/web-signer             (kintone-plugin-web-signer)
+#   esbuild-v0.1.0 → packages/esbuild-plugin-browser (esbuild-plugin-browser)
+#   ide-v0.4.0     → packages/ide                    (kintone-plugin-ide)
+#   v0.4.0         → packages/ide(前の形のタグ)
+# 公開されるのは、npmjs.com で持ち主が承認(2段階認証)したあと。トークンは使わない(Trusted Publishing / OIDC)。
 name: Publish
 
 on:
   push:
     tags:
+      - 'signer-v*'
+      - 'esbuild-v*'
+      - 'ide-v*'
       - 'v*'
 
 permissions:
@@ -23,9 +29,20 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false # 公開のビルドではキャッシュを使わない
       - run: npm install -g npm@latest # Trusted Publishing は npm 11.5.1 以上
-      - name: タグと package.json のバージョンが一致するか
-        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - name: タグからパッケージを決める
+        id: pkg
+        run: |
+          case "$GITHUB_REF_NAME" in
+            signer-v*)  dir=packages/web-signer;            ver=${GITHUB_REF_NAME#signer-v} ;;
+            esbuild-v*) dir=packages/esbuild-plugin-browser; ver=${GITHUB_REF_NAME#esbuild-v} ;;
+            ide-v*)     dir=packages/ide;                    ver=${GITHUB_REF_NAME#ide-v} ;;
+            v*)         dir=packages/ide;                    ver=${GITHUB_REF_NAME#v} ;;
+            *) echo "知らないタグ: $GITHUB_REF_NAME"; exit 1 ;;
+          esac
+          actual=$(node -p "require('./$dir/package.json').version")
+          if [ "$actual" != "$ver" ]; then echo "タグ($ver)と $dir/package.json($actual)のバージョンが違う"; exit 1; fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
       - run: npm ci
-      - run: npm run build
-      - run: npm test
+      - run: npm test # 全パッケージのビルドとテスト
       - run: npm stage publish
+        working-directory: ${{ steps.pkg.outputs.dir }}

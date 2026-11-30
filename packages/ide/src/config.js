@@ -38,9 +38,7 @@ export const F = CONFIG.FIELDS;
 export const BINARY_PREFIX = 'base64:';
 export const SETTINGS_KEY = 'kintone-plugin-ide:settings';
 export const NODE_MODULES = 'node_modules/';
-// 状態をモジュールで共有するランタイム。サブパスごとに丸ごと抱え込むと二重に入って壊れるので、
-// esm.sh の分割されたモジュールをそのまま読んで esbuild にまとめさせる(node_modules には印だけ置く)
-export const SHARED_RUNTIMES = /^(svelte|vue|@vue\/.+|react|react-dom|preact|solid-js|lit|@lit\/.+)$/;
+export { SHARED_RUNTIMES } from 'esbuild-plugin-browser';
 
 // setup() の引数を CONFIG に重ねる。オブジェクトは差し替えずに中身を書き換える
 // (ほかのモジュールが CONFIG.FIELDS などを直接つかんでいるため)

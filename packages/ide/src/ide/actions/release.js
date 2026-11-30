@@ -3,7 +3,7 @@ import { F } from '../../config.js';
 import { api, apiError, downloadFile, uploadFile } from '../../kintone/api.js';
 import { install, addToTestApp } from '../../kintone/plugin.js';
 import { buildPlugin } from '../../build/build.js';
-import { generateKey, pack } from '../../packer/packer.js';
+import { generateKey, pack } from 'kintone-plugin-web-signer';
 import { dec, enc, kb } from '../../util/bytes.js';
 import { safeName } from '../../util/path.js';
 

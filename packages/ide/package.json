@@ -1,0 +1,62 @@
+{
+  "name": "kintone-plugin-ide",
+  "version": "0.4.0",
+  "description": "kintone のレコードを、そのままプラグインの開発環境(エディタ・ターミナル・ビルド・署名・インストール)にする",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./iife": "./dist/kintone-plugin-ide.iife.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "types",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "test": "node test/smoke.mjs",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "dependencies": {
+    "esbuild-plugin-browser": "^0.1.0",
+    "fflate": "^0.8.2",
+    "kintone-plugin-web-signer": "^0.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yusura0929/kintone-plugin-ide.git",
+    "directory": "packages/ide"
+  },
+  "homepage": "https://github.com/yusura0929/kintone-plugin-ide/tree/main/packages/ide#readme",
+  "bugs": {
+    "url": "https://github.com/yusura0929/kintone-plugin-ide/issues"
+  },
+  "keywords": [
+    "kintone",
+    "kintone-plugin",
+    "ide",
+    "esbuild",
+    "monaco"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

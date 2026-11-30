@@ -1,0 +1,22 @@
+{
+  "name": "kintone-plugin-web-signer",
+  "version": "0.1.0",
+  "description": "kintone プラグインの署名と検証を Web Crypto だけで行う(ブラウザ / Workers / Deno / Bun / Node)",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "import": "./src/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["src", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": { "test": "node test/smoke.mjs" },
+  "dependencies": { "fflate": "^0.8.2" },
+  "repository": { "type": "git", "url": "git+https://github.com/yusura0929/kintone-plugin-ide.git", "directory": "packages/web-signer" },
+  "homepage": "https://github.com/yusura0929/kintone-plugin-ide/tree/main/packages/web-signer#readme",
+  "bugs": { "url": "https://github.com/yusura0929/kintone-plugin-ide/issues" },
+  "keywords": ["kintone", "kintone-plugin", "plugin-packer", "webcrypto", "browser", "cloudflare-workers", "deno"],
+  "license": "MIT",
+  "publishConfig": { "access": "public" }
+}

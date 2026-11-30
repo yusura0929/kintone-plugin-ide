@@ -1,6 +1,6 @@
 // zip の取り込み・書き出し・ドラッグ&ドロップ
 import { zipSync, unzipSync } from 'fflate';
-import { unpack } from '../../packer/packer.js';
+import { unpack } from 'kintone-plugin-web-signer';
 import { fromBytes, toBytes } from '../../util/bytes.js';
 import { downloadBlob, pickFile } from '../../util/dom.js';
 import { dirname, normalize, safeName, isVendor } from '../../util/path.js';

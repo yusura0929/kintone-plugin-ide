@@ -5,8 +5,25 @@
 //   .scss / .sass / .less  CSS に
 //   .yaml / .yml         export default のオブジェクトに
 // svelte と vue のコンパイラは、package.json に書いたランタイムと同じバージョンを使う。
-import { dirname, normalize } from '../util/path.js';
-import { isBinary } from '../util/bytes.js';
+
+// 既定のコンパイラの読み込み先(:range は package.json のバージョン範囲)
+export const DEFAULT_COMPILERS = {
+  svelte: 'https://esm.sh/svelte@:range/compiler?target=es2020&bundle',
+  vue: 'https://esm.sh/@vue/compiler-sfc@:range?target=es2020&bundle',
+  sass: 'https://esm.sh/sass@1?target=es2020&bundle',
+  less: 'https://esm.sh/less@4?target=es2020&bundle',
+  yaml: 'https://esm.sh/js-yaml@4?target=es2020&bundle',
+};
+const loaded = new Map();
+/** URL のひな形からコンパイラを読む関数を作る(同じ URL は1回だけ読む) */
+export function compilerLoader(templates = DEFAULT_COMPILERS) {
+  return (name, range = '') => {
+    const url = (templates[name] || DEFAULT_COMPILERS[name]).replace(':range', range);
+    if (!loaded.has(url)) loaded.set(url, import(/* @vite-ignore */ url).catch((e) => { loaded.delete(url); throw new Error(`${name} のコンパイラを読めませんでした: ${e.message}`); }));
+    return loaded.get(url);
+  };
+}
+import { dirname, normalize } from './path.js';
 
 export const TRANSFORM_EXT = /\.(svelte|svelte\.[jt]s|vue|s[ac]ss|less|ya?ml)$/;
 
@@ -22,12 +39,16 @@ const hashId = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h
 
 /**
  * @param {object} o
- * @param {Map<string,string>} o.files
- * @param {(name:string, range?:string)=>Promise<any>} o.load  コンパイラを読む(deps.js の loadCompiler)
- * @param {object} o.esbuild   esbuild(TS を剥がすのに使う)
- * @param {Record<string,string>} o.deps  package.json の dependencies
+ * @param {{ has(path: string): boolean, get(path: string): string|Uint8Array|undefined }} o.files
+ *   ファイルを読む口(Map でいい)。@use / @import の解決に使う
+ * @param {object} o.esbuild   esbuild(.svelte.ts の TS を剥がすのに使う)
+ * @param {Record<string,string>} [o.deps]  package.json の dependencies(svelte / vue のバージョン合わせ)
+ * @param {(name:string, range?:string)=>Promise<any>} [o.load]  コンパイラを読む(既定: esm.sh から)
+ * @param {boolean} [o.prod]
+ * @param {{ warn?(t: string): void }} [o.log]
  */
-export function createTransformer({ files, log, prod, load, esbuild, deps }) {
+export function createTransformer({ files, log = {}, prod = false, load = compilerLoader(), esbuild, deps = {} }) {
+  const textOf = (p) => { const v = files.get(p); return typeof v === 'string' ? v : new TextDecoder().decode(v); };
   const need = (name) => {
     if (!deps[name]) throw new Error(`${name} が package.json にありません。npm install ${name} してください(ランタイムとコンパイラのバージョンをそろえるため)`);
     return deps[name];
@@ -51,7 +72,7 @@ export function createTransformer({ files, log, prod, load, esbuild, deps }) {
       },
       load(u) {
         const p = decodeURIComponent(u.pathname.slice(1));
-        return { contents: files.get(p), syntax: p.endsWith('.sass') ? 'indented' : p.endsWith('.css') ? 'css' : 'scss' };
+        return { contents: textOf(p), syntax: p.endsWith('.sass') ? 'indented' : p.endsWith('.css') ? 'css' : 'scss' };
       },
     };
     try {
@@ -75,7 +96,7 @@ export function createTransformer({ files, log, prod, load, esbuild, deps }) {
           loadFile(filename, currentDirectory) {
             const base = normalize(`${currentDirectory || dirname(path)}/${filename}`);
             const hit = [base, `${base}.less`, `${base}.css`].find((c) => files.has(c));
-            return hit ? Promise.resolve({ contents: files.get(hit), filename: hit }) : Promise.reject({ type: 'File', message: `ファイルが見つかりません: ${filename}` });
+            return hit ? Promise.resolve({ contents: textOf(hit), filename: hit }) : Promise.reject({ type: 'File', message: `ファイルが見つかりません: ${filename}` });
           }
         }
         pm.addFileManager(new VfsFileManager());
@@ -91,7 +112,7 @@ export function createTransformer({ files, log, prod, load, esbuild, deps }) {
   // ---- Svelte ----
   async function compileSvelte(path, text) {
     const svelte = await load('svelte', need('svelte'));
-    const warn = (w) => log.warn(`${path}${w.start ? `:${w.start.line}:${w.start.column + 1}` : ''} ${w.message}`);
+    const warn = (w) => log.warn?.(`${path}${w.start ? `:${w.start.line}:${w.start.column + 1}` : ''} ${w.message}`);
     try {
       if (/\.svelte\.[jt]s$/.test(path)) {
         const js = path.endsWith('.ts') ? (await esbuild.transform(text, { loader: 'ts', sourcefile: path })).code : text;
@@ -152,7 +173,7 @@ export function createTransformer({ files, log, prod, load, esbuild, deps }) {
 
   /** @returns {Promise<{contents:string, loader:string, resolveDir:string}|{errors:any[]}|null>} */
   return async function transform(path, text) {
-    if (!TRANSFORM_EXT.test(path) || isBinary(text)) return null;
+    if (!TRANSFORM_EXT.test(path) || typeof text !== 'string') return null;
     try {
       let r;
       if (/\.svelte(\.[jt]s)?$/.test(path)) r = await compileSvelte(path, text);

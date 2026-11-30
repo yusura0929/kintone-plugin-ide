@@ -1,0 +1,23 @@
+{
+  "name": "esbuild-plugin-browser",
+  "version": "0.1.0",
+  "description": "esbuild-wasm をブラウザで動かすためのプラグイン。手元のファイル + esm.sh の npm + .svelte / .vue / .scss / .less / .yaml の変換",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "import": "./src/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["src", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": { "test": "node test/smoke.mjs" },
+  "peerDependencies": { "esbuild-wasm": ">=0.20" },
+  "peerDependenciesMeta": { "esbuild-wasm": { "optional": true } },
+  "repository": { "type": "git", "url": "git+https://github.com/yusura0929/kintone-plugin-ide.git", "directory": "packages/esbuild-plugin-browser" },
+  "homepage": "https://github.com/yusura0929/kintone-plugin-ide/tree/main/packages/esbuild-plugin-browser#readme",
+  "bugs": { "url": "https://github.com/yusura0929/kintone-plugin-ide/issues" },
+  "keywords": ["esbuild", "esbuild-plugin", "esbuild-wasm", "browser", "svelte", "vue", "sass", "less", "esm.sh", "virtual-file-system"],
+  "license": "MIT",
+  "publishConfig": { "access": "public" }
+}

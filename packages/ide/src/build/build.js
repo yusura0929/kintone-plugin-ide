@@ -1,11 +1,14 @@
 // manifest.json を読んで、必要なファイルをビルドし、contents.zip を作る
 import { zipSync } from 'fflate';
 import { loadEsbuild, loadValidator, loadCompiler } from '../deps.js';
-import { createTransformer } from './transformers.js';
+import { browserPlugin } from 'esbuild-plugin-browser';
 import { readPackageJson } from '../npm/registry.js';
 import { kb, toBytes } from '../util/bytes.js';
 import { normalize, isVendor } from '../util/path.js';
-import { vfsPlugin } from './vfs-plugin.js';
+import { pkgDir, subFile } from '../npm/vendor.js';
+import { idbGet, idbSet } from '../util/idb.js';
+import { CONFIG } from '../config.js';
+import { isBinary } from '../util/bytes.js';
 
 export function sourceList(manifest) {
   const list = [];
@@ -59,7 +62,21 @@ export async function buildPlugin(files, log, { prod = false, vendor } = {}) {
   const manifest = readManifest(files);
   const outputs = new Map();
   const es = await loadEsbuild();
-  const transform = createTransformer({ files, log, prod, load: loadCompiler, esbuild: es, deps: readPackageJson(files).dependencies });
+  // IDE のファイルは文字列(バイナリは "base64:...")。プラグインには Uint8Array で見せる
+  const source = { has: (p) => files.has(p), get: (p) => { const t = files.get(p); return t !== undefined && isBinary(t) ? toBytes(t) : t; } };
+  // npm のパッケージは node_modules/ に置いたものを使う。無ければ取ってきて置く(vendor)
+  const resolvePackage = async (name, sub) => {
+    const target = sub ? subFile(name, sub) : `${pkgDir(name)}index.mjs`;
+    if (files.has(target)) return target;
+    return vendor ? vendor(name, sub) : null;
+  };
+  const plugin = () => browserPlugin({
+    files: source, esbuild: es, prod, cdn: CONFIG.CDN.npm, resolvePackage,
+    dependencies: readPackageJson(files).dependencies,
+    transform: { load: loadCompiler },
+    cache: { get: idbGet, set: idbSet },
+    log: { info: log.info, warn: (t) => log.warn(/package\.json にありません/.test(t) ? `${t}。npm install で node_modules に入ります` : t) },
+  });
   for (const out of sourceList(manifest)) {
     if (files.has(out) && !isVendor(out)) { outputs.set(out, toBytes(files.get(out))); continue; }
     const entry = (out.endsWith('.js') || out.endsWith('.css')) && entryCandidates(out).find((p) => files.has(p));
@@ -73,7 +90,7 @@ export async function buildPlugin(files, log, { prod = false, vendor } = {}) {
         'process.env.NODE_ENV': JSON.stringify(prod ? 'production' : 'development'),
         __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
       },
-      plugins: [vfsPlugin(files, log, { vendor, transform })],
+      plugins: [plugin()],
     }).catch((e) => e);
     for (const w of r.warnings || []) log.warn(fmtMsg(w));
     if (r.errors && r.errors.length) { r.errors.forEach((er) => log.error(fmtMsg(er))); throw new Error(`${entry} のビルドに失敗しました`); }

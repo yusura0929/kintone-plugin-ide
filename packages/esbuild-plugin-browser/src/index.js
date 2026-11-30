@@ -1,0 +1,96 @@
+// esbuild-plugin-browser
+// esbuild-wasm をブラウザで動かすためのプラグイン。ファイルシステムが無い環境で、
+//   - 手元のファイル(Map など)を読む
+//   - npm のパッケージを esm.sh から読む(package.json のバージョンに合わせる)
+//   - svelte / vue / react などの「ランタイムを共有するパッケージ」を二重に入れない
+//   - .svelte / .svelte.ts / .vue / .scss / .sass / .less / .yaml を変換する(コンパイラは使う時に CDN から)
+import { dirname, ext, normalize } from './path.js';
+import { parseSpecifier, esmShUrl, SHARED_RUNTIMES } from './npm.js';
+import { httpPlugin } from './http.js';
+import { createTransformer, compilerLoader, DEFAULT_COMPILERS, TRANSFORM_EXT } from './transformers.js';
+
+export { httpPlugin, createTransformer, compilerLoader, DEFAULT_COMPILERS, TRANSFORM_EXT, parseSpecifier, esmShUrl, SHARED_RUNTIMES };
+
+const LOADERS = { ts: 'ts', mts: 'ts', cts: 'ts', tsx: 'tsx', js: 'js', mjs: 'js', cjs: 'js', jsx: 'jsx', json: 'json', css: 'css', svg: 'text', html: 'text', txt: 'text', md: 'text' };
+const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.css', '.svelte.ts', '.svelte.js', '/index.ts', '/index.tsx', '/index.js'];
+
+function readDeps(files) {
+  if (!files.has('package.json')) return {};
+  try {
+    const v = files.get('package.json');
+    return JSON.parse(typeof v === 'string' ? v : new TextDecoder().decode(v)).dependencies || {};
+  } catch { return {}; }
+}
+
+/**
+ * @param {object} o
+ * @param {{ has(path: string): boolean, get(path: string): string|Uint8Array|undefined }} o.files
+ *   ファイル(パスは "src/main.ts" のように先頭の / なし)。Map をそのまま渡せる。Uint8Array はバイナリとして data URL で読む
+ * @param {object} [o.esbuild]   esbuild 本体。transform を使うときに要る(.svelte.ts の TS を剥がす)
+ * @param {Record<string,string>} [o.dependencies]  省くと files の package.json から読む
+ * @param {string} [o.cdn]        npm の配信元(既定: https://esm.sh)
+ * @param {RegExp} [o.sharedRuntimes]
+ * @param {boolean|object} [o.transform]  .svelte などの変換(既定: 有効)。{ load } でコンパイラの読み方を変えられる
+ * @param {boolean} [o.prod]
+ * @param {(name: string, sub: string, range: string) => Promise<string|null>|string|null} [o.resolvePackage]
+ *   npm のパッケージを手元のファイルで解決したいとき(node_modules に置いたものなど)。files のパスを返す。null なら CDN から
+ * @param {{ get(key: string): any, set(key: string, value: string): any }} [o.cache]  CDN から取ったものの永続キャッシュ
+ * @param {{ info?(t: string): void, warn?(t: string): void }} [o.log]
+ */
+export function browserPlugin(o) {
+  const {
+    files, esbuild, cdn = 'https://esm.sh', sharedRuntimes = SHARED_RUNTIMES,
+    transform = true, prod = false, resolvePackage, cache, log = {},
+  } = o;
+  if (!files || typeof files.has !== 'function' || typeof files.get !== 'function') throw new Error('files には has / get を持つもの(Map など)を渡してください');
+  const deps = o.dependencies || readDeps(files);
+  const transformer = transform && esbuild
+    ? createTransformer({ files, esbuild, deps, prod, log, ...(typeof transform === 'object' ? transform : {}) })
+    : null;
+  const http = httpPlugin({ cache, log });
+  const warned = new Set();
+
+  return {
+    name: 'browser',
+    setup(b) {
+      http.setup(b);
+      // 相対パス・絶対パス
+      b.onResolve({ filter: /^(\.{0,2}\/|[^@\w])/ }, (a) => {
+        if (a.namespace === 'http') return undefined;
+        const base = normalize(a.path.startsWith('/') ? a.path : `${dirname(a.importer)}/${a.path}`);
+        for (const e of EXTS) if (files.has(base + e)) return { path: base + e, namespace: 'vfs' };
+        // ESM の書き方("./foo.js" と書いて foo.ts を指す)
+        const ts = base.replace(/\.js$/, '.ts');
+        if (ts !== base && files.has(ts)) return { path: ts, namespace: 'vfs' };
+        return { errors: [{ text: `ファイルが見つかりません: ${a.path}` }] };
+      });
+      // npm のパッケージ
+      b.onResolve({ filter: /^[@\w]/ }, async (a) => {
+        if (a.kind === 'entry-point') return { path: normalize(a.path), namespace: 'vfs' };
+        if (a.namespace === 'http') return undefined;
+        const { name, sub } = parseSpecifier(a.path);
+        const range = deps[name];
+        if (!range) {
+          if (!warned.has(name)) { warned.add(name); log.warn?.(`${name} が package.json にありません(最新版を CDN から読みます)`); }
+          return { path: esmShUrl(cdn, name, '', sub, { shared: sharedRuntimes.test(name) }), namespace: 'http' };
+        }
+        if (sharedRuntimes.test(name)) return { path: esmShUrl(cdn, name, range, sub, { shared: true }), namespace: 'http' };
+        const local = resolvePackage && (await resolvePackage(name, sub, range));
+        if (local) return { path: normalize(local), namespace: 'vfs' };
+        return { path: esmShUrl(cdn, name, range, sub), namespace: 'http' };
+      });
+      b.onLoad({ filter: /.*/, namespace: 'vfs' }, async (a) => {
+        if (!files.has(a.path)) return { errors: [{ text: `ファイルが見つかりません: ${a.path}` }] };
+        const content = files.get(a.path);
+        if (transformer) {
+          const t = await transformer(a.path, content);
+          if (t) return t;
+        }
+        if (content instanceof Uint8Array) return { contents: content, loader: 'dataurl' };
+        return { contents: content, loader: LOADERS[ext(a.path)] || 'text', resolveDir: '/' + dirname(a.path) };
+      });
+    },
+  };
+}
+
+export default browserPlugin;
