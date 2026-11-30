@@ -29,7 +29,7 @@ function attach() {
     b.onclick = open;
     space.append(b);
   }
-  if (/[?&#]ide=1\b/.test(location.href) && !document.querySelector('.wik-root')) setTimeout(open, 0);
+  if (/[?&#]ide=1\b/.test(location.href) && !document.querySelector('.wik-host, .wik-root')) setTimeout(open, 0);
 }
 
 let registered = false;

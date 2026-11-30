@@ -1377,7 +1377,7 @@ function attach() {
     b.onclick = open2;
     space.append(b);
   }
-  if (/[?&#]ide=1\b/.test(location.href) && !document.querySelector(".wik-root")) setTimeout(open2, 0);
+  if (/[?&#]ide=1\b/.test(location.href) && !document.querySelector(".wik-host, .wik-root")) setTimeout(open2, 0);
 }
 var registered = false;
 function setup(options = {}) {
