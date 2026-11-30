@@ -359,7 +359,7 @@ export async function createIDE(o = {}) {
   let problems = { errors: 0, warnings: 0 };
   const countProblems = () => {
     const ms = monaco.editor.getModelMarkers({}).filter((m) => { const p = editors.pathOf(m.resource); return vfs.isFile(p) && !isVendor(p); });
-    problems = { errors: ms.filter((m) => m.severity >= 8).length, warnings: ms.filter((m) => m.severity === 4).length, markers: ms };
+    problems = { errors: ms.filter((m) => m.severity >= 8).length, warnings: ms.filter((m) => m.severity === 4).length, markers: ms.filter((m) => m.severity >= 4) };
     updateStatus();
   };
   let markerTimer;

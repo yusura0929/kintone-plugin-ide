@@ -151,6 +151,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
     dispose() { tabs.delete(this); }
   }
   const tabs = new Set();
+  icons?.ready.then(() => refreshTabs());
   const refreshTabs = () => { for (const t of tabs) t.paint(); };
 
   const watermark = () => {

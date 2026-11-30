@@ -33,7 +33,7 @@ export function commandsFor(ctx) {
         if (!files) return log.error(`sample ${Object.keys(SAMPLES).join(' | ')}`);
         const cur = ctx.state.sourcePaths();
         if (cur.length && !(await ctx.confirm(`${name} のサンプルに入れ替えます`, `今のファイル(${cur.length} 個)は消えます。保存するまでレコードは変わりません`, { ok: '入れ替える', danger: true }))) return;
-        ctx.dropFiles(cur);
+        ctx.ide.vfs.batch(() => { for (const c of ctx.ide.vfs.list('')) if (c.name !== 'node_modules') ctx.ide.vfs.remove(c.path); });
         ctx.addFiles(Object.entries(files));
         ctx.openFile('src/desktop.ts');
         log.ok(`${name} のサンプルを入れました`);

@@ -43,7 +43,16 @@ export function createTerminal(container, { onLink, prompt = '\x1b[32m$\x1b[0m '
   for (const level of Object.keys(COLOR)) {
     log[level] = (text) => {
       const time = level === 'plain' ? '' : `\x1b[2m${new Date().toLocaleTimeString()}\x1b[0m `;
-      for (const line of String(text).split('\n')) rl.println(`${time}${COLOR[level]}${line}\x1b[0m`);
+      const out = String(text).split('\n').map((line) => `${time}${COLOR[level]}${line}\x1b[0m`).join('\r\n');
+      // while the prompt is waiting for input: clear it, print, and draw it again under the text
+      if (rl.activeRead && rl.state?.layout) {
+        const L = rl.state.layout;
+        if (L.cursor.row) term.write(`\x1b[${L.cursor.row}A`);
+        term.write(`\r\x1b[J${out}\r\n`);
+        L.cursor.row = L.cursor.col = L.end.row = L.end.col = 0;
+        rl.state.refresh();
+      }
+      else rl.println(out);
     };
   }
   let alive = true;
