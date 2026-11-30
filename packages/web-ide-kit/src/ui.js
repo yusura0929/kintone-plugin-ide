@@ -13,11 +13,12 @@ export function h(tag, props = {}, ...children) {
 }
 
 export function createUI(root, T) {
+  const active = () => { const r = root.getRootNode(); return r.activeElement ?? document.activeElement; };
   let openMenu = null;
   const closeMenu = () => {
     if (!openMenu) return;
     openMenu.remove(); openMenu = null; document.removeEventListener('pointerdown', outside, true);
-    if (returnFocus?.isConnected && (!document.activeElement || document.activeElement === document.body)) returnFocus.focus({ preventScroll: true });
+    if (returnFocus?.isConnected && (!active() || active() === document.body || !root.contains(active()))) returnFocus.focus({ preventScroll: true });
   };
   const outside = (e) => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); };
 
@@ -25,7 +26,7 @@ export function createUI(root, T) {
   let returnFocus = null;
   function menu(items, x, y) {
     closeMenu();
-    returnFocus = document.activeElement;
+    returnFocus = active();
     const list = items.filter((it, i, a) => it && !(it === '-' && (i === 0 || a[i - 1] === '-' || i === a.length - 1)));
     const m = h('div', { className: 'wik-menu', role: 'menu' });
     for (const it of list) {
@@ -37,7 +38,7 @@ export function createUI(root, T) {
     }
     m.addEventListener('keydown', (e) => {
       const btns = [...m.querySelectorAll('button:not(:disabled)')];
-      const i = btns.indexOf(document.activeElement);
+      const i = btns.indexOf(active());
       if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length]?.focus(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length]?.focus(); }
       else if (e.key === 'Escape') { e.preventDefault(); closeMenu(); }

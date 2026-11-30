@@ -31,7 +31,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
   }
   const disposeModel = (p) => { models.get(p)?.dispose(); models.delete(p); };
   // TS/JS files need models so imports between them resolve
-  const wantsModel = (p) => !isVendor(p) && /\.(m|c)?(t|j)sx?$/.test(p) && typeof vfs.read(p) === 'string';
+  const wantsModel = (p) => !isVendor(p) && /\.((m|c)?(t|j)sx?|vue|svelte)$/.test(p) && typeof vfs.read(p) === 'string';
   const preload = () => { for (const p of vfs.paths()) if (wantsModel(p)) modelFor(p); };
 
   vfs.onChange((changes) => {

@@ -2,7 +2,8 @@
 import { CSS } from './css.js';
 import { messages } from './i18n.js';
 import { createIcons } from './icons.js';
-import { installMonacoEnvironment, DEFAULT_COMPILER_OPTIONS, ENV_DTS } from './monaco.js';
+import { installMonacoEnvironment, DEFAULT_COMPILER_OPTIONS, ENV_DTS, compilerOptionsFromJson, stripJsonComments } from './monaco.js';
+import { setupLanguages } from './frameworks.js';
 import { createEditors } from './editors.js';
 import { createExtras } from './languages.js';
 import { createTerminal, parseArgs } from './terminal.js';
@@ -54,10 +55,12 @@ export async function createIDE(o = {}) {
   }
 
   // ---- styles ----
-  if (!document.getElementById('wik-style')) document.head.append(h('style', { id: 'wik-style', textContent: CSS }));
-  if (base && !document.getElementById('wik-css')) {
-    document.head.append(h('link', { id: 'wik-css', rel: 'stylesheet', href: new URL('./index.css', base).href }));
-  }
+  // monaco / xterm / dockview styles (and the icon font: fonts only work when declared in the page itself)
+  const cssUrl = base && new URL('./index.css', base).href;
+  if (cssUrl && !document.getElementById('wik-css')) document.head.append(h('link', { id: 'wik-css', rel: 'stylesheet', href: cssUrl }));
+  // shadow: the IDE lives in a shadow root, so the page's CSS can't reach it (and ours stays inside)
+  const shadow = o.shadow !== false && typeof Element.prototype.attachShadow === 'function';
+  if (!shadow && !document.getElementById('wik-style')) document.head.append(h('style', { id: 'wik-style', textContent: CSS }));
 
   // ---- skeleton ----
   const titleEl = h('div', { className: 'wik-title' });
@@ -78,7 +81,13 @@ export async function createIDE(o = {}) {
   main.append(side, sashV, editorsHost, sashH, termWrap);
   const statusEl = h('div', { className: 'wik-status' });
   const root = h('div', { className: `wik-root${o.mount ? ' wik-inline' : ''}` }, bar, main, statusEl);
-  (o.mount || document.body).append(root);
+  let host = root;
+  if (shadow) {
+    host = h('div', { className: 'wik-host', style: o.mount ? { display: 'block', height: '100%' } : { all: 'initial' } });
+    const sr = host.attachShadow({ mode: 'open' });
+    sr.append(h('style', { textContent: CSS }), ...(cssUrl ? [h('link', { rel: 'stylesheet', href: cssUrl })] : []), root);
+  }
+  (o.mount || document.body).append(host);
   const prevOverflow = document.body.style.overflow;
   if (!o.mount) document.body.style.overflow = 'hidden';
   const drag = (handle, onMove) => {
@@ -154,10 +163,28 @@ export async function createIDE(o = {}) {
   // ---- monaco ----
   log.info(T.loadingEditor);
   const monaco = installMonacoEnvironment(base);
+  if (shadow) {
+    // monaco puts its theme styles (token colors, menu colors) where its first editor lives.
+    // An editor made inside our shadow root right away makes that the shadow root.
+    const probe = h('div', { style: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', opacity: '0', pointerEvents: 'none' } });
+    root.append(probe);
+    monaco.editor.create(probe, { value: '', automaticLayout: false, minimap: { enabled: false } });
+  }
   const ts = monaco.typescript;
-  const compilerOptions = { ...DEFAULT_COMPILER_OPTIONS, ...o.typescript?.compilerOptions };
-  ts.typescriptDefaults.setCompilerOptions(compilerOptions);
-  ts.javascriptDefaults.setCompilerOptions(compilerOptions);
+  // compiler options: defaults < createIDE({ typescript: { compilerOptions } }) < tsconfig.json in the project
+  const tsconfigJson = () => { try { const t = vfs.readText('tsconfig.json'); return t ? JSON.parse(stripJsonComments(t)) : null; } catch { return null; } };
+  let tsconfigText = null;
+  function applyTsconfig() {
+    const text = vfs.readText('tsconfig.json') ?? null;
+    if (text === tsconfigText) return;
+    tsconfigText = text;
+    const json = tsconfigJson();
+    if (text && !json) { log.warn('tsconfig.json: JSON として読めませんでした'); return; }
+    const options = { ...DEFAULT_COMPILER_OPTIONS, ...o.typescript?.compilerOptions, ...compilerOptionsFromJson(json?.compilerOptions) };
+    ts.typescriptDefaults.setCompilerOptions(options);
+    ts.javascriptDefaults.setCompilerOptions(options);
+  }
+  applyTsconfig();
   ts.typescriptDefaults.setEagerModelSync(true);
   const addLib = (content, path) => { ts.typescriptDefaults.addExtraLib(content, path); ts.javascriptDefaults.addExtraLib(content, path); };
   addLib(ENV_DTS + (o.typescript?.env || ''), 'file:///node_modules/@types/web-ide-kit-env/index.d.ts');
@@ -172,6 +199,52 @@ export async function createIDE(o = {}) {
     try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); typer.acquireAll({ ...pkg.devDependencies, ...pkg.dependencies }); } catch {}
   };
   const extras = createExtras(monaco, o.cdn?.extras, o.prettier);
+  // .vue / .svelte (Volar) and .yaml
+  const langs = setupLanguages(monaco, { log, yamlSchemas: o.yamlSchemas });
+  langs.enableYaml();
+  const SVELTE_SHIMS = 'https://cdn.jsdelivr.net/npm/svelte2tsx@0.7.63';
+  // what the Volar worker sees: the project's scripts and components, and the Svelte declarations
+  const syncUris = () => monaco.editor.getModels().map((m) => m.uri)
+    .filter((u) => u.scheme === 'file' && /\.(m|c)?(t|j)sx?$|\.vue$|\.svelte$/.test(u.path) && (!u.path.startsWith('/node_modules/') || u.path.startsWith('/node_modules/@types/web-ide-kit-') || /\/(svelte2tsx|svelte)\/[^/]+\.d\.ts$/.test(u.path)));
+  // "^5.0.0" → "5.59.2" (the npm file system of the worker wants exact versions)
+  const exact = async (name, range) => {
+    if (/^\d+\.\d+\.\d+/.test(range)) return range;
+    try { const r = await fetch(`https://data.jsdelivr.com/v1/packages/npm/${name}/resolved?specifier=${encodeURIComponent(range || 'latest')}`); return (await r.json()).version || null; } catch { return null; }
+  };
+  const addTypesModel = async (url, path) => {
+    const uri = monaco.Uri.parse(`file:///${path}`);
+    if (monaco.editor.getModel(uri)) return;
+    try { const r = await fetch(url); if (r.ok && !monaco.editor.getModel(uri)) monaco.editor.createModel(await r.text(), 'typescript', uri); } catch {}
+  };
+  let volarStarting = false;
+  async function maybeVolar() {
+    if (volarStarting || langs.volar) return;
+    const has = (re) => vfs.paths('', (p) => !isVendor(p) && re.test(p)).length > 0;
+    const vue = has(/\.vue$/), svelte = has(/\.svelte$/);
+    if (!vue && !svelte) return;
+    let pkg = {};
+    try { pkg = JSON.parse(vfs.readText('package.json') || '{}'); } catch {}
+    volarStarting = true;
+    const ranges = { ...pkg.devDependencies, ...pkg.dependencies };
+    const deps = {};
+    await Promise.all(Object.entries(ranges).map(async ([n, r]) => { const v = await exact(n, r); if (v) deps[n] = v; }));
+    if (svelte) {
+      deps.svelte ||= (await exact('svelte', '5')) || '5.0.0';
+      await Promise.all([
+        addTypesModel(`${SVELTE_SHIMS}/svelte-shims-v4.d.ts`, 'node_modules/svelte2tsx/svelte-shims-v4.d.ts'),
+        addTypesModel(`https://cdn.jsdelivr.net/npm/svelte@${deps.svelte}/svelte-html.d.ts`, 'node_modules/svelte/svelte-html.d.ts'),
+      ]);
+      // the runes ($state, $props, ...) are declared by the svelte package
+      const uri = monaco.Uri.parse('file:///node_modules/@types/web-ide-kit-svelte/index.d.ts');
+      if (!monaco.editor.getModel(uri)) monaco.editor.createModel('/// <reference types="svelte" />\n', 'typescript', uri);
+    }
+    langs.enableVolar({
+      compilerOptions: tsconfigJson()?.compilerOptions || {},
+      dependencies: { typescript: '5.9.3', '@vue/language-core': '3.3.14', ...deps },
+      syncUris,
+    });
+    volarStarting = false;
+  }
   const THEME_KEY = 'web-ide-kit:theme';
   const themes = createThemes({
     monaco, root, cdn: o.cdn?.themes,
@@ -205,6 +278,7 @@ export async function createIDE(o = {}) {
   });
   editors.preload();
   acquireTypes();
+  maybeVolar();
 
   function open(path, opts = {}) {
     path = normalize(path);
@@ -232,7 +306,7 @@ export async function createIDE(o = {}) {
   function saveAs(bytes, name, type = 'application/octet-stream') {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
     const a = h('a', { href: url, download: name });
-    document.body.append(a); a.click(); a.remove();
+    root.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
   /** a file as it is, a folder as a zip */
@@ -352,7 +426,7 @@ export async function createIDE(o = {}) {
   // keys work wherever the focus is while the IDE covers the page (inside the IDE when it is mounted in an element)
   const onKey = (e) => {
     if (e.isComposing || closed) return;
-    if (o.mount && !root.contains(e.target)) return;
+    if (o.mount && !e.composedPath().includes(root)) return;
     if (matchKeys(e, 'Mod+P')) { e.preventDefault(); e.stopPropagation(); quickOpen(); return; }
     if (matchKeys(e, 'Mod+`') || (e.ctrlKey && e.code === 'Backquote')) { e.preventDefault(); term.focus(); return; }
     for (const a of actions) {
@@ -459,6 +533,8 @@ export async function createIDE(o = {}) {
   let refreshTimer;
   vfs.onChange((changes) => {
     if (changes.some((c) => c.path === 'package.json')) acquireTypes();
+    if (changes.some((c) => c.path === 'tsconfig.json')) applyTsconfig();
+    if (!langs.volar && changes.some((c) => c.type === 'add' && /\.(vue|svelte)$/.test(c.path))) maybeVolar();
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => { tree.refresh(); editors.refreshTabs(); updateStatus(); o.onChange?.(ide, changes); }, 60);
   });
@@ -471,7 +547,7 @@ export async function createIDE(o = {}) {
     ui.closeMenu();
     document.removeEventListener('keydown', onKey, true);
     term.dispose(); editors.dispose(); tree.dispose();
-    root.remove();
+    host.remove();
     if (!o.mount) document.body.style.overflow = prevOverflow;
     o.onClose?.(ide);
     return true;

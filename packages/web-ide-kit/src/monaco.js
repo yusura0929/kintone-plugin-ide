@@ -5,7 +5,7 @@ import * as monaco from 'monaco-editor';
 
 const WORKERS = {
   typescript: 'ts', javascript: 'ts', css: 'css', scss: 'css', less: 'css',
-  html: 'html', handlebars: 'html', razor: 'html', json: 'json',
+  html: 'html', handlebars: 'html', razor: 'html', json: 'json', yaml: 'yaml', volar: 'volar',
 };
 let installed = false;
 export function installMonacoEnvironment(base) {
@@ -60,3 +60,39 @@ declare module '*.webp' { const url: string; export default url; }
 `;
 
 export { monaco };
+
+// tsconfig.json → monaco's compiler options (names as in tsconfig, values as monaco wants them)
+export function stripJsonComments(text) {
+  let out = '', i = 0, inStr = false;
+  while (i < text.length) {
+    const c = text[i], n = text[i + 1];
+    if (inStr) { out += c; if (c === '\\') { out += n ?? ''; i += 2; continue; } if (c === '"') inStr = false; i++; continue; }
+    if (c === '"') { inStr = true; out += c; i++; continue; }
+    if (c === '/' && n === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
+    if (c === '/' && n === '*') { i += 2; while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i++; i += 2; continue; }
+    out += c; i++;
+  }
+  return out.replace(/,(\s*[}\]])/g, '$1');
+}
+const ENUMS = {
+  target: () => monaco.typescript.ScriptTarget,
+  module: () => monaco.typescript.ModuleKind,
+  jsx: () => ({ preserve: 1, react: 2, 'react-native': 3, 'react-jsx': 4, 'react-jsxdev': 5 }),
+  moduleResolution: () => ({ classic: 1, node: 2, node10: 2, node16: 3, nodenext: 99, bundler: 100 }),
+  newLine: () => ({ crlf: 0, lf: 1 }),
+  moduleDetection: () => ({ legacy: 1, auto: 2, force: 3 }),
+};
+export function compilerOptionsFromJson(json = {}) {
+  const out = {};
+  for (const [k, v] of Object.entries(json || {})) {
+    if (ENUMS[k] && typeof v === 'string') {
+      const table = ENUMS[k]();
+      const hit = Object.entries(table).find(([name]) => name.toLowerCase() === v.toLowerCase());
+      if (hit) out[k] = hit[1];
+    } else if (k === 'lib' && Array.isArray(v)) out.lib = v.map((x) => String(x).toLowerCase());
+    // URLs in types (written for other editors) can't be resolved here
+    else if (k === 'types' && Array.isArray(v)) { const t = v.filter((x) => !/^https?:/.test(x)); if (t.length) out.types = t; }
+    else out[k] = v;
+  }
+  return out;
+}
