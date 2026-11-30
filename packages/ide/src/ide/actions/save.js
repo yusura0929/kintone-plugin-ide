@@ -23,11 +23,7 @@ export function setupSave(ctx) {
     const m = ctx.manifestInfo();
     const name = `${m ? safeName(m.name) : 'plugin'}-src.zip`;
     const update = { [F.source]: { value: [{ fileKey: await uploadFile(zip, name, 'application/zip') }] } };
-    // 前の版のサブテーブルは、zip に移したら空にする
-    const legacy = F.legacy && ctx.record[F.legacy.files];
-    if (legacy && legacy.value.length) update[F.legacy.files] = { value: [] };
     await api('/k/v1/record.json', 'PUT', { app: appId, id: recordId, record: update });
-    if (state.from === 'legacy') { log.ok('ソースをサブテーブルから zip に移しました'); state.from = 'zip'; }
     state.markSaved();
     ctx.savedOnce = true;
     ctx.record = await ctx.loadRecord();

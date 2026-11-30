@@ -2,6 +2,7 @@
 export const CSS = `
 .wik-root{--wik-bg:#1f1f1f;--wik-side:#181818;--wik-border:#2b2b2b;--wik-fg:#cccccc;--wik-muted:#9d9d9d;--wik-accent:#0078d4;
   --wik-hover:#2a2d2e;--wik-sel:#04395e;--wik-sel-inactive:#37373d;--wik-modified:#e2c08d;--wik-added:#73c991;--wik-ignored:#8c8c8c;--wik-error:#f85149;
+  --wik-widget:#252526;--wik-input:#313131;--wik-button:#313131;
   position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;background:var(--wik-bg);color:var(--wik-fg);color-scheme:dark;
   font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Meiryo",system-ui,sans-serif;text-align:left}
 .wik-root.wik-inline{position:relative;inset:auto;z-index:auto;height:100%}
@@ -10,24 +11,24 @@ export const CSS = `
 .wik-bar{flex:0 0 35px;display:flex;align-items:center;gap:6px;padding:0 8px;background:var(--wik-side);border-bottom:1px solid var(--wik-border);user-select:none}
 .wik-title{margin-right:auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wik-title small{font-weight:400;color:var(--wik-muted);margin-left:8px}
-.wik-btn{all:unset;box-sizing:border-box;cursor:pointer;padding:3px 10px;border-radius:4px;border:1px solid #3c3c3c;background:#313131;color:var(--wik-fg);white-space:nowrap;font-size:12px}
-.wik-btn:hover{background:#3c3c3c}.wik-btn:disabled{opacity:.5;cursor:default}
+.wik-btn{all:unset;box-sizing:border-box;cursor:pointer;padding:3px 10px;border-radius:4px;border:1px solid var(--wik-border);background:var(--wik-button);color:var(--wik-fg);white-space:nowrap;font-size:12px}
+.wik-btn:hover{filter:brightness(1.15)}.wik-btn:disabled{opacity:.5;cursor:default}
 .wik-btn.primary{background:var(--wik-accent);border-color:var(--wik-accent);color:#fff}.wik-btn.primary:hover{background:#026ec1}
 .wik-btn.danger{background:#c72e2e;border-color:#c72e2e;color:#fff}
 .wik-btn:focus-visible{outline:1px solid var(--wik-accent);outline-offset:1px}
 .wik-dock{flex:1;min-height:0;position:relative}
 .wik-status{flex:0 0 22px;display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--wik-side);border-top:1px solid var(--wik-border);font-size:12px;color:var(--wik-muted);white-space:nowrap;overflow:hidden;user-select:none}
 .wik-status>*{padding:0 6px;border-radius:3px;line-height:20px}
-.wik-status button{all:unset;cursor:pointer;padding:0 6px;border-radius:3px}.wik-status button:hover{background:#ffffff1f;color:#fff}
+.wik-status button{all:unset;cursor:pointer;padding:0 6px;border-radius:3px}.wik-status button:hover{background:var(--wik-hover);color:var(--wik-fg)}
 .wik-status .sp{margin-left:auto;padding:0}
-.wik-status b{color:#fff;font-weight:600}
+.wik-status b{color:var(--wik-fg);font-weight:600}
 
 /* explorer */
 .wik-explorer{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--wik-side)}
 .wik-explorer-head{flex:0 0 30px;display:flex;align-items:center;padding:0 4px 0 12px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--wik-muted)}
 .wik-explorer-head span{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wik-icon-btn{all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:5px;color:var(--wik-fg);opacity:.85}
-.wik-icon-btn:hover{background:#ffffff1a;opacity:1}
+.wik-icon-btn:hover{background:var(--wik-hover);opacity:1}
 .wik-icon-btn svg{width:16px;height:16px;fill:currentColor}
 .wik-tree{position:relative;flex:1;min-height:0;overflow:auto;outline:none;user-select:none}
 .wik-tree-spacer{width:1px}
@@ -36,7 +37,7 @@ export const CSS = `
 .wik-row:hover{background-color:var(--wik-hover)}
 .wik-row.selected{background-color:var(--wik-sel-inactive)}
 .wik-tree:focus .wik-row.selected{background-color:var(--wik-sel);border-color:var(--wik-accent)}
-.wik-row.drop,.wik-tree.drop-root{background-color:#383b3d}
+.wik-row.drop,.wik-tree.drop-root{background-color:var(--wik-sel-inactive)}
 .wik-twistie{flex:0 0 16px;height:16px;display:grid;place-items:center}
 .wik-twistie::before{content:"";width:6px;height:6px;border-right:1.5px solid var(--wik-fg);border-bottom:1.5px solid var(--wik-fg);transform:rotate(-45deg);margin-left:-2px;opacity:.8}
 .wik-row.open>.wik-twistie::before{transform:rotate(45deg);margin:-3px 0 0}
@@ -49,7 +50,7 @@ export const CSS = `
 .wik-row.ignored .wik-name{color:var(--wik-ignored)}
 .wik-row.readonly .wik-name{opacity:.8}
 .wik-edit{flex:1;position:relative;min-width:0}
-.wik-input{all:unset;box-sizing:border-box;width:100%;height:20px;padding:0 4px;background:#313131;color:#fff;border:1px solid var(--wik-accent);font:inherit}
+.wik-input{all:unset;box-sizing:border-box;width:100%;height:20px;padding:0 4px;background:var(--wik-input);color:var(--wik-fg);border:1px solid var(--wik-accent);font:inherit}
 .wik-edit.invalid .wik-input{border-color:var(--wik-error)}
 .wik-edit-msg{display:none;position:absolute;left:0;right:0;top:20px;z-index:5;padding:4px 6px;background:#5a1d1d;border:1px solid var(--wik-error);color:#fff;font-size:12px;white-space:normal}
 .wik-edit.invalid .wik-edit-msg{display:block}
@@ -57,9 +58,9 @@ export const CSS = `
 /* editor panels */
 .wik-editor{position:relative;width:100%;height:100%}
 .wik-root .dv-content-container,.wik-root .dv-watermark-container{position:relative}
-.wik-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#6e6e6e;background:var(--wik-bg)}
+.wik-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--wik-muted);background:var(--wik-bg)}
 .wik-empty small{display:block;margin-top:6px;font-size:12px}
-.wik-badge-ro{position:absolute;right:18px;top:4px;z-index:5;font-size:11px;color:#bbb;background:#333c;padding:1px 8px;border-radius:4px;pointer-events:none}
+.wik-badge-ro{position:absolute;right:18px;top:4px;z-index:5;font-size:11px;color:var(--wik-muted);background:var(--wik-widget);padding:1px 8px;border-radius:4px;pointer-events:none}
 .wik-preview{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--wik-muted);overflow:auto;padding:20px}
 .wik-preview img{max-width:90%;max-height:75%;background:repeating-conic-gradient(#2a2a2a 0 25%,#1e1e1e 0 50%) 0 0/16px 16px;border:1px solid #333}
 .wik-tab{display:flex;align-items:center;gap:6px;padding:0 4px 0 10px;height:100%;font-size:13px}
@@ -71,39 +72,40 @@ export const CSS = `
 .wik-tab .wik-tab-close::before{content:"×";font-size:16px;line-height:1}
 .wik-tab.dirty .wik-tab-close::before{content:"●";font-size:10px}
 .wik-tab.dirty .wik-tab-close,.dv-active-tab .wik-tab .wik-tab-close,.wik-tab:hover .wik-tab-close{opacity:1}
-.wik-tab .wik-tab-close:hover{background:#ffffff1f}
+.wik-tab .wik-tab-close:hover{background:var(--wik-hover)}
 .wik-tab.dirty:hover .wik-tab-close::before{content:"×";font-size:16px}
 .wik-term{position:absolute;inset:0;padding:4px 0 0 10px;background:var(--wik-bg)}
 .wik-term .xterm{height:100%}
 
 /* menus, dialogs, quick open */
-.wik-menu{position:fixed;z-index:30;min-width:200px;padding:4px;background:#1f1f1f;border:1px solid #454545;border-radius:6px;box-shadow:0 4px 16px #0009;font-size:13px}
+.wik-menu{position:fixed;z-index:30;min-width:200px;padding:4px;background:var(--wik-widget);border:1px solid var(--wik-border);color:var(--wik-fg);border-radius:6px;box-shadow:0 4px 16px #0009;font-size:13px}
 .wik-menu button{all:unset;box-sizing:border-box;display:flex;width:100%;padding:3px 24px 3px 10px;border-radius:4px;cursor:pointer;line-height:20px;gap:20px}
 .wik-menu button span:last-child{margin-left:auto;color:var(--wik-muted)}
 .wik-menu button:hover,.wik-menu button:focus{background:var(--wik-accent);color:#fff}
 .wik-menu button:hover span:last-child,.wik-menu button:focus span:last-child{color:#fff}
 .wik-menu button:disabled{opacity:.4;cursor:default;background:none}
-.wik-menu hr{border:0;border-top:1px solid #454545;margin:4px 0}
-.wik-dialog{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:40;width:min(480px,calc(100% - 40px));background:#252526;border:1px solid #454545;border-radius:8px;padding:14px;box-shadow:0 8px 32px #000a}
+.wik-menu hr{border:0;border-top:1px solid var(--wik-border);margin:4px 0}
+.wik-dialog{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:40;width:min(480px,calc(100% - 40px));background:var(--wik-widget);border:1px solid var(--wik-border);border-radius:8px;padding:14px;box-shadow:0 8px 32px #000a}
 .wik-dialog-title{font-weight:600;margin-bottom:6px}
-.wik-dialog-msg{color:#bbb;white-space:pre-wrap;max-height:260px;overflow:auto;margin-bottom:10px;font-size:12px}
+.wik-dialog-msg{color:var(--wik-muted);white-space:pre-wrap;max-height:260px;overflow:auto;margin-bottom:10px;font-size:12px}
 .wik-dialog .wik-input{height:26px;margin-bottom:6px}
 .wik-dialog-btns{display:flex;gap:6px;justify-content:flex-end}
-.wik-quick{position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:40;width:min(600px,calc(100% - 40px));background:#252526;border:1px solid #454545;border-radius:8px;padding:6px;box-shadow:0 8px 32px #000a}
+.wik-quick{position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:40;width:min(600px,calc(100% - 40px));background:var(--wik-widget);border:1px solid var(--wik-border);border-radius:8px;padding:6px;box-shadow:0 8px 32px #000a}
 .wik-quick .wik-input{height:26px}
 .wik-quick-list{max-height:360px;overflow:auto;margin-top:4px}
 .wik-quick-item{display:flex;align-items:center;gap:6px;padding:2px 8px;border-radius:4px;cursor:pointer;white-space:nowrap;line-height:22px}
 .wik-quick-item img{width:16px;height:16px}
 .wik-quick-item small{color:var(--wik-muted);overflow:hidden;text-overflow:ellipsis}
-.wik-quick-item b{color:#2aaaff;font-weight:600}
+.wik-quick-item b{color:var(--wik-accent);font-weight:600}
 .wik-quick-item.on{background:var(--wik-sel);outline:1px solid var(--wik-accent)}
+.wik-quick-item:hover{background:var(--wik-hover)}
 .wik-quick-empty{padding:6px 8px;color:var(--wik-muted)}
 
 /* dockview, VS Code look */
 .wik-root .dv-dockview{--dv-background-color:var(--wik-side);--dv-group-view-background-color:var(--wik-bg);--dv-tabs-and-actions-container-background-color:var(--wik-side);
   --dv-activegroup-visiblepanel-tab-background-color:var(--wik-bg);--dv-activegroup-hiddenpanel-tab-background-color:var(--wik-side);
   --dv-inactivegroup-visiblepanel-tab-background-color:var(--wik-bg);--dv-inactivegroup-hiddenpanel-tab-background-color:var(--wik-side);
-  --dv-activegroup-visiblepanel-tab-color:#fff;--dv-activegroup-hiddenpanel-tab-color:var(--wik-muted);--dv-inactivegroup-visiblepanel-tab-color:var(--wik-fg);--dv-inactivegroup-hiddenpanel-tab-color:var(--wik-muted);
+  --dv-activegroup-visiblepanel-tab-color:var(--wik-fg);--dv-activegroup-hiddenpanel-tab-color:var(--wik-muted);--dv-inactivegroup-visiblepanel-tab-color:var(--wik-fg);--dv-inactivegroup-hiddenpanel-tab-color:var(--wik-muted);
   --dv-separator-border:var(--wik-border);--dv-paneview-header-border-color:var(--wik-border);--dv-tabs-and-actions-container-height:35px;--dv-tabs-and-actions-container-font-size:13px;
   --dv-tab-divider-color:var(--wik-border);--dv-drag-over-background-color:#53595d80;--dv-sash-color:transparent;--dv-active-sash-color:var(--wik-accent)}
 .wik-root .dv-tab{padding:0!important}

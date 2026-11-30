@@ -21,8 +21,15 @@ export function commandsFor(ctx) {
     },
     build: { usage: 'build [--prod]', help: 'ビルドだけ(Ctrl/Cmd+B)', run: (_, { flags }) => ctx.buildOnly({ prod: flags.includes('--prod') || settings.prod }) },
     pack: { help: 'ビルドしてパッケージ(レコードに保存)', run: () => ctx.buildAndPack() },
-    install: { help: '保存 → ビルド → パッケージ → インストール → 反映(Ctrl/Cmd+Enter)', run: () => ctx.buildAndInstall() },
-    download: { help: 'プラグインの zip をダウンロード', run: async () => { const r = await ctx.buildAndPack(); downloadBlob(r.plugin, r.zipName); } },
+    install: { help: '保存 → ビルド → 反映(Ctrl/Cmd+Enter)。反映のしかたは target で選ぶ', run: () => ctx.buildAndInstall() },
+    target: {
+      exclusive: false, usage: 'target <plugin|customize>', help: 'プラグインとしてインストール / テスト用アプリの JS・CSS カスタマイズに直接入れる',
+      run: ([t]) => {
+        if (t !== 'plugin' && t !== 'customize') return log.info(`今は ${ctx.getTarget()} です(target plugin / target customize)`);
+        ctx.setTarget(t);
+      },
+    },
+    download: { usage: 'download [path]', help: '引数なし: プラグインの zip / パスを渡すとそのファイル(フォルダは zip)', run: async ([p]) => { if (p) return ctx.ide.download(normalize(p)); const r = await ctx.buildAndPack(); downloadBlob(r.plugin, r.zipName); } },
     check: { help: '型チェック', run: () => ctx.typecheck() },
     version: { usage: 'version <patch|minor|major|x.y.z>', help: 'manifest.json と package.json のバージョンを上げる', run: ([k]) => ctx.bumpVersion(k || 'patch') },
     upload: { exclusive: false, usage: 'upload [dir]', help: '画像などのファイルをアップロード', run: ([d]) => ctx.pickAndUpload(d ? normalize(d) : '') },

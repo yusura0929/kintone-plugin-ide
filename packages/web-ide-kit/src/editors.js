@@ -64,7 +64,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
   let seq = 0;
 
   class TextPanel {
-    constructor(kind) { this.kind = kind; this.element = h('div', { className: 'wik-editor' }); }
+    constructor(kind) { this.kind = kind; this.element = h('div', { className: 'wik-editor monaco-component' }); }
     init({ params, api: papi }) {
       this.papi = papi;
       this.path = params.path;
@@ -74,7 +74,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
       if (this.kind === 'binary') return this.initBinary();
       this.editor = monaco.editor.create(this.element, {
         automaticLayout: true, fontSize: 13, tabSize: 2, minimap: { enabled: false }, scrollBeyondLastLine: false,
-        stickyScroll: { enabled: true }, theme: 'vs-dark', fixedOverflowWidgets: true, ...editorOptions,
+        stickyScroll: { enabled: true }, fixedOverflowWidgets: true, ...editorOptions,
       });
       this.setPath(this.path);
       // typing in a preview tab keeps it
@@ -94,7 +94,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
     }
     initDiff() {
       const p = this.path;
-      this.diff = monaco.editor.createDiffEditor(this.element, { automaticLayout: true, readOnly: true, renderSideBySide: true, theme: 'vs-dark', minimap: { enabled: false } });
+      this.diff = monaco.editor.createDiffEditor(this.element, { automaticLayout: true, readOnly: true, renderSideBySide: true, minimap: { enabled: false } });
       this.original = monaco.editor.createModel(savedText(p) ?? '', languageOf(p));
       this.diff.setModel({ original: this.original, modified: modelFor(p) });
     }

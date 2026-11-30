@@ -8,6 +8,7 @@ import { createExtras } from './languages.js';
 import { createTerminal, parseArgs } from './terminal.js';
 import { createTree } from './tree.js';
 import { createTypeAcquirer } from './types.js';
+import { createThemes } from './themes.js';
 import { createUI, h, ICONS } from './ui.js';
 import { VFS, basename, decode, dirname, join, normalize } from './vfs.js';
 
@@ -92,6 +93,7 @@ export async function createIDE(o = {}) {
   drag(sashH, (e, r) => root.style.setProperty('--wik-term-h', `${Math.min(r.height - 120, Math.max(60, r.bottom - e.clientY))}px`));
   const ui = createUI(root, T);
   let closed = false;
+  let started = false; // the status bar can be drawn
 
   // ---- terminal (first, so logs have a place) ----
   const term = createTerminal(termHost, { onLink: (p, line, col) => open(normalize(p), { line, column: col }) });
@@ -170,6 +172,22 @@ export async function createIDE(o = {}) {
     try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); typer.acquireAll({ ...pkg.devDependencies, ...pkg.dependencies }); } catch {}
   };
   const extras = createExtras(monaco, o.cdn?.extras, o.prettier);
+  const THEME_KEY = 'web-ide-kit:theme';
+  const themes = createThemes({
+    monaco, root, cdn: o.cdn?.themes,
+    onChange: (t, c) => {
+      term.term.options.theme = { background: c.bg, foreground: c.fg, cursor: c.fg, selectionBackground: c.scheme === 'dark' ? '#264f78' : '#add6ff' };
+      try { localStorage.setItem(THEME_KEY, t.id); } catch {}
+      if (started) updateStatus();
+    },
+  });
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem(THEME_KEY); } catch {}
+  await themes.set(savedTheme || o.theme || 'dark').catch(() => themes.set('dark'));
+  const pickTheme = () => ui.quickOpen(themes.list().map((t) => t.label), {
+    placeholder: T.themePick, current: themes.current?.label,
+    onPick: (label) => themes.set(label).catch((e) => log.error(e.message)),
+  });
 
   let current = null, currentEditor = null;
   const editors = createEditors({
@@ -182,6 +200,7 @@ export async function createIDE(o = {}) {
       extras.enableEmmet();
       // ide actions with keys also work while typing, and show in the F1 palette
       for (const a of actions) addEditorAction(ed, a);
+      addEditorMenu(ed);
     },
   });
   editors.preload();
@@ -194,7 +213,40 @@ export async function createIDE(o = {}) {
     return editors.open(path, opts);
   }
 
+  // ---- the editor's right-click menu ----
+  function addEditorMenu(ed) {
+    const pathOfEd = () => (ed.getModel() ? editors.pathOf(ed.getModel().uri) : null);
+    const items = [
+      { id: 'comment', label: T.toggleComment, group: '1_modification', order: 9, keys: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Slash], run: () => ed.trigger('menu', 'editor.action.commentLine', null) },
+      { id: 'compare', label: T.compare, group: 'z_file', order: 1, run: () => { const p = pathOfEd(); if (p) editors.open(p, { kind: 'diff' }); } },
+      { id: 'reveal', label: T.revealInTree, group: 'z_file', order: 2, run: () => { const p = pathOfEd(); if (p) { tree.reveal(p); tree.focus(); } } },
+      { id: 'copyPath', label: T.copyPath, group: 'z_file', order: 3, run: () => { const p = pathOfEd(); if (p) navigator.clipboard?.writeText(p); } },
+      { id: 'download', label: T.downloadFile, group: 'z_file', order: 4, run: () => { const p = pathOfEd(); if (p) download(p); } },
+      { id: 'wrap', label: T.wordWrap, group: 'z_view', order: 1, keys: [monaco.KeyMod.Alt | monaco.KeyCode.KeyZ], run: () => ed.updateOptions({ wordWrap: ed.getOption(monaco.editor.EditorOption.wordWrap) === 'off' ? 'on' : 'off' }) },
+      { id: 'theme', label: T.theme, group: 'z_view', order: 2, run: () => pickTheme() },
+    ];
+    for (const it of items) ed.addAction({ id: `wik.menu.${it.id}`, label: it.label, contextMenuGroupId: it.group, contextMenuOrder: it.order, keybindings: it.keys || [], run: it.run });
+  }
+
   // ---- file operations ----
+  function saveAs(bytes, name, type = 'application/octet-stream') {
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const a = h('a', { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  /** a file as it is, a folder as a zip */
+  function download(p) {
+    p = normalize(p);
+    if (vfs.isFile(p)) { const v = vfs.read(p); saveAs(typeof v === 'string' ? new TextEncoder().encode(v) : v, basename(p)); return; }
+    if (!vfs.isDir(p) && p) return;
+    const sub = new VFS();
+    sub.batch(() => {
+      for (const d of vfs.folders()) if (!p || d.startsWith(p + '/')) sub.mkdir(p ? d.slice(p.length + 1) : d);
+      for (const [f, v] of vfs.walk(p, (x) => !isVendor(x))) sub.write(p ? f.slice(p.length + 1) : f, v);
+    });
+    saveAs(sub.toZip({ filter: (x) => !isVendor(x) }), `${p ? basename(p) : 'project'}.zip`, 'application/zip');
+  }
   async function removePaths(paths) {
     paths = paths.filter((p) => !isVendor(p));
     if (!paths.length) return;
@@ -249,6 +301,7 @@ export async function createIDE(o = {}) {
         { label: T.duplicate, run: () => duplicate(path), disabled: ro },
         { label: T.delete, keys: isMac ? '⌘⌫' : 'Delete', run: () => removePaths([path]), disabled: ro },
         '-',
+        { label: isDir ? T.downloadFolder : T.downloadFile, run: () => download(path) },
         { label: T.copyPath, run: () => navigator.clipboard?.writeText(path) });
       if (!isDir && !ro) items.push({ label: T.format, run: () => run(() => format([path])) });
     }
@@ -352,6 +405,8 @@ export async function createIDE(o = {}) {
     const n = await format(p ? [p0(p)] : vfs.paths('', (x) => !isVendor(x)));
     log.ok(`formatted ${n} file(s)`);
   } });
+  register('theme', { exclusive: false, usage: 'theme [name]', help: 'pick a color theme', run: (a) => (a.length ? themes.set(a.join(' ')) : pickTheme()) });
+  register('download', { exclusive: false, usage: 'download [path]', help: 'download a file (a folder as zip)', run: ([p]) => download(p0(p || current || '')) });
   register('diff', { exclusive: false, usage: 'diff [file]', help: 'compare with the saved version', run: ([p]) => { const f = p ? p0(p) : current; if (f) editors.open(f, { kind: 'diff' }); } });
   for (const [n, c] of Object.entries(o.commands || {})) register(n, c);
 
@@ -376,6 +431,7 @@ export async function createIDE(o = {}) {
       h('span', { textContent: current || '' }),
       h('span', { className: 'sp' }),
       ...extra.map((x) => (typeof x === 'string' ? h('span', { textContent: x }) : x)),
+      h('button', { title: T.theme, textContent: `◐ ${themes?.current?.label || ''}`, onclick: () => pickTheme() }),
       pos ? h('span', { textContent: `Ln ${pos.lineNumber}, Col ${pos.column}` }) : '',
     );
   }
@@ -422,8 +478,8 @@ export async function createIDE(o = {}) {
   }
 
   const ide = {
-    vfs, monaco, root, log, ui, tree, editors, terminal: term, icons, typer,
-    open, run, close, dirty, typecheck, format, upload, duplicate, quickOpen,
+    vfs, monaco, root, log, ui, tree, editors, terminal: term, icons, typer, themes,
+    open, run, close, dirty, typecheck, format, upload, duplicate, quickOpen, download, pickTheme,
     markSaved: () => { snapshot(); marks = null; tree.refresh(); editors.refreshTabs(); updateStatus(); },
     savedText: (p) => saved.get(p),
     fileState,
@@ -435,6 +491,7 @@ export async function createIDE(o = {}) {
     get problems() { return problems; },
     get busy() { return busy; },
   };
+  started = true;
   updateStatus();
   term.repl(exec);
   if (o.open) open(o.open);

@@ -18,15 +18,7 @@ export async function readSources(record) {
     }
     return { files, dirs, from: 'zip', name: f.name };
   }
-  // 前の版(サブテーブル)からの引っ越し
-  const L = F.legacy;
-  for (const row of record[L?.files]?.value || []) {
-    const raw = row.value[L.path].value || '';
-    const p = normalize(raw);
-    if (!p || isVendor(p)) continue;
-    if (raw.endsWith('/')) dirs.add(p); else files.set(p, row.value[L.content].value || '');
-  }
-  return { files, dirs, from: files.size || dirs.size ? 'legacy' : 'empty' };
+  return { files, dirs, from: 'empty' };
 }
 
 // IDE の部品(build / npm / save など)は、ファイルを path → text の Map として読み書きする(バイナリは "base64:...")。

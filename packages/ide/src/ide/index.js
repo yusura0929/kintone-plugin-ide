@@ -61,8 +61,6 @@ async function start() {
   const ide = await createIDE({
     vfs,
     locale: 'ja',
-    // 前の版(サブテーブル)から移すときは「全部未保存」にして、保存で zip に移す
-    saved: sources.from === 'legacy' ? [] : undefined,
     isVendor,
     title: () => {
       const m = ctx.manifestInfo();
@@ -76,7 +74,7 @@ async function start() {
       { id: 'save', label: '保存', keys: 'Mod+S', run: () => ctx.save() },
       { id: 'build', label: 'ビルド', keys: 'Mod+B', run: () => ctx.buildOnly() },
       { id: 'download', label: 'ダウンロード', title: 'プラグインの zip をダウンロード', run: async () => { const r = await ctx.buildAndPack(); downloadBlob(r.plugin, r.zipName); } },
-      ...(canInstall() ? [{ id: 'install', label: 'インストール', keys: 'Mod+Enter', primary: true, title: '保存 → ビルド → パッケージ → インストール → テスト用アプリに反映', run: () => ctx.buildAndInstall() }] : []),
+      ...(canInstall() ? [{ id: 'install', label: 'インストール', keys: 'Mod+Enter', primary: true, title: '保存 → ビルド → 反映(プラグイン or JS / CSS カスタマイズ)', run: () => ctx.buildAndInstall() }] : []),
       { id: 'close', label: '閉じる', exclusive: false, run: () => ide.close() },
     ],
     status: () => {
@@ -84,7 +82,13 @@ async function start() {
       const pid = ctx.pluginIdValue();
       const b = (t) => { const e = document.createElement('b'); e.textContent = t; return e; };
       const span = (...c) => { const e = document.createElement('span'); e.append(...c); return e; };
+      const target = ctx.getTarget?.() || 'plugin';
+      const tb = document.createElement('button');
+      tb.textContent = `反映: ${target === 'customize' ? 'JS/CSS カスタマイズ' : 'プラグイン'}`;
+      tb.title = 'クリックで切り替え。プラグインとしてインストールするか、テスト用アプリの JS / CSS カスタマイズに直接入れるか';
+      tb.onclick = () => ctx.setTarget(target === 'customize' ? 'plugin' : 'customize');
       return [
+        tb,
         toggle('prod', '本番ビルド'), toggle('typecheck', '型チェック'), toggle('format', '保存時に整形'), toggle('watch', '保存でインストール'),
         span('テスト用アプリ: ', b(testApp ? `#${testApp}` : '未設定')),
         span('ID: ', b(pid ? pid.slice(0, 8) + '…' : '未作成')),
@@ -145,8 +149,16 @@ async function start() {
     },
     showDiff: (p) => ide.editors.open(p, { kind: 'diff' }),
   });
+  // 反映のしかたに合わせて、ボタンの名前を変える
+  ctx.onTargetChange = (t) => {
+    const btn = ide.root.querySelector('.wik-bar .wik-btn.primary');
+    if (btn) btn.textContent = t === 'customize' ? 'カスタマイズに反映' : 'インストール';
+    ide.log.info(`反映のしかた: ${t === 'customize' ? `JS / CSS カスタマイズ(アプリ ${ctx.testApp() || '未設定'})` : 'プラグイン'}`);
+    ide.refresh();
+  };
   setupSave(ctx);
   setupRelease(ctx);
+  { const btn = ide.root.querySelector('.wik-bar .wik-btn.primary'); if (btn && ctx.getTarget() === 'customize') btn.textContent = 'カスタマイズに反映'; }
   setupZip(ctx);
   setupNpm(ctx);
   setupMisc(ctx);
@@ -157,7 +169,6 @@ async function start() {
     log.info('ファイルがありません。サンプル(TypeScript + npm + 設定画面)を入れました。保存すると残ります');
     ctx.addFiles(Object.entries(SAMPLE));
   }
-  if (sources.from === 'legacy') log.warn('ソースは前の形式(サブテーブル)です。保存すると zip のフィールドに移ります');
   await ctx.restoreDraft();
   ide.editors.preload();
   const first = ['src/desktop.ts', 'src/desktop.js', 'manifest.json'].find((p) => vfs.isFile(p)) || ctx.state.sourcePaths()[0];

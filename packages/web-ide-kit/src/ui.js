@@ -85,12 +85,12 @@ export function createUI(root, T) {
   const prompt = (title, value = '', opts = {}) => dialog({ title, value, ...opts });
 
   /** quick open: fuzzy search over a list of paths */
-  function quickOpen(paths, { placeholder = T.quickOpen, iconOf, onPick }) {
+  function quickOpen(paths, { placeholder = T.quickOpen, iconOf, onPick, current }) {
     root.querySelector('.wik-quick')?.remove();
     const input = h('input', { className: 'wik-input', placeholder, spellcheck: false });
     const list = h('div', { className: 'wik-quick-list' });
     const box = h('div', { className: 'wik-quick' }, input, list);
-    let items = [], at = 0;
+    let items = [], at = Math.max(0, current ? paths.indexOf(current) : 0);
     const score = (q, p) => {
       // all query characters in order; prefer matches in the file name and consecutive runs
       const name = p.slice(p.lastIndexOf('/') + 1).toLowerCase(), lp = p.toLowerCase();
@@ -126,6 +126,7 @@ export function createUI(root, T) {
     const close = () => box.remove();
     const pick = (i) => { const it = items[i]; close(); if (it) onPick(it.p); };
     input.addEventListener('input', () => { at = 0; draw(); });
+    input.placeholder = placeholder;
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'ArrowDown') { e.preventDefault(); at = Math.min(items.length - 1, at + 1); draw(); }

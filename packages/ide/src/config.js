@@ -3,8 +3,6 @@ export const CONFIG = {
   FIELDS: {
     source: 'source_zip', // 添付ファイル: ソース一式の zip(node_modules は入れない)
     key: 'private_key', zip: 'plugin_zip', id: 'plugin_id', testApp: 'test_app',
-    // 前の版(サブテーブルにソースを展開していた頃)のフィールド。あれば最初の1回だけ読んで zip に移す
-    legacy: { files: 'files', path: 'path', content: 'content' },
   },
   INSTALL_HOSTS: [], // インストールしてよい環境(setup の installHosts で渡す)。空ならインストールしない
   CDN: {

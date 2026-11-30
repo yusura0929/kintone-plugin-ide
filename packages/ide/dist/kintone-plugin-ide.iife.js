@@ -348,9 +348,7 @@ __sfc__.__scopeId = "data-v-${id}";`;
       key: "private_key",
       zip: "plugin_zip",
       id: "plugin_id",
-      testApp: "test_app",
-      // 前の版(サブテーブルにソースを展開していた頃)のフィールド。あれば最初の1回だけ読んで zip に移す
-      legacy: { files: "files", path: "path", content: "content" }
+      testApp: "test_app"
     },
     INSTALL_HOSTS: [],
     // インストールしてよい環境(setup の installHosts で渡す)。空ならインストールしない
@@ -1482,7 +1480,7 @@ __sfc__.__scopeId = "data-v-${id}";`;
     const n = Math.min(u82.length, 4e3);
     for (let i = 0; i < n; i++) if (u82[i] === 0) return true;
     try {
-      new TextDecoder("utf-8", { fatal: true }).decode(u82.subarray(0, n));
+      new TextDecoder("utf-8", { fatal: true }).decode(u82);
       return false;
     } catch {
       return true;
@@ -1505,15 +1503,7 @@ __sfc__.__scopeId = "data-v-${id}";`;
       }
       return { files, dirs, from: "zip", name: f.name };
     }
-    const L = F.legacy;
-    for (const row of record[L?.files]?.value || []) {
-      const raw = row.value[L.path].value || "";
-      const p = normalize2(raw);
-      if (!p || isVendor(p)) continue;
-      if (raw.endsWith("/")) dirs.add(p);
-      else files.set(p, row.value[L.content].value || "");
-    }
-    return { files, dirs, from: files.size || dirs.size ? "legacy" : "empty" };
+    return { files, dirs, from: "empty" };
   }
   var toVfs = (t) => typeof t === "string" && isBinary(t) ? toBytes(t) : t;
   var fromVfs = (v) => v instanceof Uint8Array ? fromBytes(v) : v;
@@ -1576,13 +1566,7 @@ __sfc__.__scopeId = "data-v-${id}";`;
       const m = ctx.manifestInfo();
       const name = `${m ? safeName(m.name) : "plugin"}-src.zip`;
       const update = { [F.source]: { value: [{ fileKey: await uploadFile(zip, name, "application/zip") }] } };
-      const legacy = F.legacy && ctx.record[F.legacy.files];
-      if (legacy && legacy.value.length) update[F.legacy.files] = { value: [] };
       await api("/k/v1/record.json", "PUT", { app: appId, id: recordId, record: update });
-      if (state.from === "legacy") {
-        log.ok("ソースをサブテーブルから zip に移しました");
-        state.from = "zip";
-      }
       state.markSaved();
       ctx.savedOnce = true;
       ctx.record = await ctx.loadRecord();
@@ -1649,6 +1633,51 @@ __sfc__.__scopeId = "data-v-${id}";`;
     } catch (e) {
       throw new Error(`テスト用アプリ(${app})への反映に失敗しました: ${apiError(e)}`);
     }
+  }
+  var MIME = { js: "text/javascript", css: "text/css" };
+  async function deployCustomize(app, { manifest, outputs, prefix }, log) {
+    const cur = await api("/k/v1/preview/app/customize.json", "GET", { app });
+    const ours = /* @__PURE__ */ new Set();
+    const next = { desktop: { js: [], css: [] }, mobile: { js: [], css: [] } };
+    const uploads = [];
+    for (const where of ["desktop", "mobile"]) {
+      for (const kind of ["js", "css"]) {
+        const list = manifest[where] && manifest[where][kind] || [];
+        for (const f of list) {
+          if (/^https?:\/\//.test(f)) {
+            ours.add(f);
+            next[where][kind].push({ type: "URL", url: f });
+            continue;
+          }
+          const path = f.replace(/^\.?\//, "");
+          const bytes2 = outputs.get(path);
+          if (!bytes2) throw new Error(`${path} がビルドの結果にありません`);
+          const name = `${prefix}-${path.split("/").pop()}`;
+          ours.add(name);
+          const entry = { type: "FILE", file: { fileKey: null } };
+          uploads.push(uploadFile(bytes2, name, MIME[kind]).then((k) => {
+            entry.file.fileKey = k;
+          }));
+          next[where][kind].push(entry);
+        }
+      }
+    }
+    await Promise.all(uploads);
+    const keep = (e) => e.type === "URL" ? !ours.has(e.url) : !ours.has(e.file.name);
+    const plain = (e) => e.type === "URL" ? { type: "URL", url: e.url } : { type: "FILE", file: { fileKey: e.file.fileKey } };
+    const body = { app, scope: cur.scope, desktop: {}, mobile: {} };
+    for (const where of ["desktop", "mobile"]) {
+      for (const kind of ["js", "css"]) body[where][kind] = [...(cur[where]?.[kind] || []).filter(keep).map(plain), ...next[where][kind]];
+    }
+    try {
+      await api("/k/v1/preview/app/customize.json", "PUT", body);
+    } catch (e) {
+      throw new Error(`カスタマイズの設定に失敗しました: ${apiError(e)}`);
+    }
+    const n = Object.values(next).reduce((a, w) => a + w.js.length + w.css.length, 0);
+    log.info(`アプリ ${app} の JS / CSS を置き換えました(${n} 個。ほかのファイルはそのまま)`);
+    await deployApp(app);
+    log.ok(`アプリに反映しました  /k/${app}/`);
   }
 
   // src/npm/registry.js
@@ -2019,7 +2048,40 @@ ${b642(der).match(/.{1,64}/g).join("\n")}
       log.ok(`パッケージしました: ${zipName} (${kb(plugin.length)}, ${id})`);
       return { plugin, id, zipName, manifest };
     }
+    const targetKey = `kintone-plugin-ide:target:${location.host}:${appId}:${recordId}`;
+    const getTarget = () => {
+      try {
+        return localStorage.getItem(targetKey) === "customize" ? "customize" : "plugin";
+      } catch {
+        return "plugin";
+      }
+    };
+    const setTarget = (t) => {
+      try {
+        localStorage.setItem(targetKey, t);
+      } catch {
+      }
+      ctx.onTargetChange?.(t);
+    };
+    async function deployAsCustomize({ skipSave = false, prod } = {}) {
+      const t = performance.now();
+      const app = ctx.testApp();
+      if (!app) throw new Error("反映先のアプリがありません。テスト用アプリのフィールドにアプリIDを入れてください(testapp <id>)");
+      if (!skipSave && state.dirty().length) await ctx.save();
+      const { manifest, outputs } = await buildOnly({ prod });
+      if (manifest.config) log.warn("設定画面(config)はカスタマイズでは使えません。kintone.plugin.app.getConfig も動きません");
+      const prefix = safeName(manifest.name.en || manifest.name.ja || "plugin").replace(/\s+/g, "-");
+      await deployCustomize(app, { manifest, outputs, prefix }, log);
+      try {
+        await api("/k/v1/record/comment.json", "POST", { app: appId, record: recordId, comment: { text: `v${manifest.version} をアプリ #${app} の JS / CSS カスタマイズに反映しました
+${location.hostname}` } });
+      } catch (e) {
+        log.warn(`コメントに履歴を残せませんでした: ${apiError(e)}`);
+      }
+      log.ok(`完了 (${((performance.now() - t) / 1e3).toFixed(1)} 秒)  /k/${app}/`);
+    }
     async function buildAndInstall(opts = {}) {
+      if (getTarget() === "customize") return deployAsCustomize(opts);
       const t = performance.now();
       const { plugin, id, zipName, manifest } = await buildAndPack(opts);
       const mode = await install(plugin, id, zipName, log);
@@ -2033,7 +2095,7 @@ ${location.hostname} / ${id}` } });
       }
       log.ok(`完了 (${((performance.now() - t) / 1e3).toFixed(1)} 秒)${testApp ? `  /k/${testApp}/` : ""}`);
     }
-    Object.assign(ctx, { buildOnly, buildAndPack, buildAndInstall });
+    Object.assign(ctx, { buildOnly, buildAndPack, buildAndInstall, deployAsCustomize, getTarget, setTarget });
   }
 
   // src/ide/actions/zip.js
@@ -2444,8 +2506,18 @@ ${location.hostname} / ${id}` } });
       },
       build: { usage: "build [--prod]", help: "ビルドだけ(Ctrl/Cmd+B)", run: (_, { flags }) => ctx.buildOnly({ prod: flags.includes("--prod") || settings.prod }) },
       pack: { help: "ビルドしてパッケージ(レコードに保存)", run: () => ctx.buildAndPack() },
-      install: { help: "保存 → ビルド → パッケージ → インストール → 反映(Ctrl/Cmd+Enter)", run: () => ctx.buildAndInstall() },
-      download: { help: "プラグインの zip をダウンロード", run: async () => {
+      install: { help: "保存 → ビルド → 反映(Ctrl/Cmd+Enter)。反映のしかたは target で選ぶ", run: () => ctx.buildAndInstall() },
+      target: {
+        exclusive: false,
+        usage: "target <plugin|customize>",
+        help: "プラグインとしてインストール / テスト用アプリの JS・CSS カスタマイズに直接入れる",
+        run: ([t]) => {
+          if (t !== "plugin" && t !== "customize") return log.info(`今は ${ctx.getTarget()} です(target plugin / target customize)`);
+          ctx.setTarget(t);
+        }
+      },
+      download: { usage: "download [path]", help: "引数なし: プラグインの zip / パスを渡すとそのファイル(フォルダは zip)", run: async ([p]) => {
+        if (p) return ctx.ide.download(normalize2(p));
         const r = await ctx.buildAndPack();
         downloadBlob(r.plugin, r.zipName);
       } },
@@ -2561,8 +2633,6 @@ ${location.hostname} / ${id}` } });
     const ide = await createIDE({
       vfs,
       locale: "ja",
-      // 前の版(サブテーブル)から移すときは「全部未保存」にして、保存で zip に移す
-      saved: sources.from === "legacy" ? [] : void 0,
       isVendor,
       title: () => {
         const m = ctx.manifestInfo();
@@ -2579,7 +2649,7 @@ ${location.hostname} / ${id}` } });
           const r = await ctx.buildAndPack();
           downloadBlob(r.plugin, r.zipName);
         } },
-        ...canInstall() ? [{ id: "install", label: "インストール", keys: "Mod+Enter", primary: true, title: "保存 → ビルド → パッケージ → インストール → テスト用アプリに反映", run: () => ctx.buildAndInstall() }] : [],
+        ...canInstall() ? [{ id: "install", label: "インストール", keys: "Mod+Enter", primary: true, title: "保存 → ビルド → 反映(プラグイン or JS / CSS カスタマイズ)", run: () => ctx.buildAndInstall() }] : [],
         { id: "close", label: "閉じる", exclusive: false, run: () => ide.close() }
       ],
       status: () => {
@@ -2595,7 +2665,13 @@ ${location.hostname} / ${id}` } });
           e.append(...c);
           return e;
         };
+        const target = ctx.getTarget?.() || "plugin";
+        const tb = document.createElement("button");
+        tb.textContent = `反映: ${target === "customize" ? "JS/CSS カスタマイズ" : "プラグイン"}`;
+        tb.title = "クリックで切り替え。プラグインとしてインストールするか、テスト用アプリの JS / CSS カスタマイズに直接入れるか";
+        tb.onclick = () => ctx.setTarget(target === "customize" ? "plugin" : "customize");
         return [
+          tb,
           toggle("prod", "本番ビルド"),
           toggle("typecheck", "型チェック"),
           toggle("format", "保存時に整形"),
@@ -2667,8 +2743,18 @@ ${location.hostname} / ${id}` } });
       },
       showDiff: (p) => ide.editors.open(p, { kind: "diff" })
     });
+    ctx.onTargetChange = (t) => {
+      const btn = ide.root.querySelector(".wik-bar .wik-btn.primary");
+      if (btn) btn.textContent = t === "customize" ? "カスタマイズに反映" : "インストール";
+      ide.log.info(`反映のしかた: ${t === "customize" ? `JS / CSS カスタマイズ(アプリ ${ctx.testApp() || "未設定"})` : "プラグイン"}`);
+      ide.refresh();
+    };
     setupSave(ctx);
     setupRelease(ctx);
+    {
+      const btn = ide.root.querySelector(".wik-bar .wik-btn.primary");
+      if (btn && ctx.getTarget() === "customize") btn.textContent = "カスタマイズに反映";
+    }
     setupZip(ctx);
     setupNpm(ctx);
     setupMisc(ctx);
@@ -2677,7 +2763,6 @@ ${location.hostname} / ${id}` } });
       log.info("ファイルがありません。サンプル(TypeScript + npm + 設定画面)を入れました。保存すると残ります");
       ctx.addFiles(Object.entries(SAMPLE));
     }
-    if (sources.from === "legacy") log.warn("ソースは前の形式(サブテーブル)です。保存すると zip のフィールドに移ります");
     await ctx.restoreDraft();
     ide.editors.preload();
     const first = ["src/desktop.ts", "src/desktop.js", "manifest.json"].find((p) => vfs.isFile(p)) || ctx.state.sourcePaths()[0];
