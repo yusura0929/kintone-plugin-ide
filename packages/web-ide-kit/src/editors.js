@@ -250,7 +250,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
   api.onDidRemovePanel((panel) => { if (previewId === panel.id) previewId = null; state.delete(panel.id); });
   api.onDidActivePanelChange(({ panel }) => {
     const s = panel && state.get(panel.id);
-    onActive?.(s?.path || null, s?.renderer?.editor || null);
+    onActive?.(s && s.kind !== 'view' ? s.path : null, s?.renderer?.editor || null);
   });
   const activeEditor = () => { const p = api.activePanel; return p ? state.get(p.id)?.renderer?.editor || null : null; };
   const activePath = () => { const p = api.activePanel; return p ? state.get(p.id)?.path || null : null; };

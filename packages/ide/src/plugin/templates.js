@@ -14,7 +14,7 @@ const json = (o) => JSON.stringify(o, null, 2) + '\n';
 export function newProject(o) {
   const ext = o.template === 'js' ? 'js' : 'ts';
   const nameJa = o.nameJa || o.nameEn || '新しいプラグイン';
-  const nameEn = o.nameEn || slug(o.nameJa) || 'New plugin';
+  const nameEn = o.nameEn || nameJa; // 英語名が無ければ日本語のまま(kintone はどの言語でも表示できる)
   const schema = { items: [{ key: 'message', label: '表示する文言', type: 'text', default: 'こんにちは', required: true, help: 'ヘッダーに出す文' }] };
   const files = {};
 
