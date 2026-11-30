@@ -1,6 +1,6 @@
 {
   "name": "kintone-plugin-ide",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "kintone のレコードを、そのままプラグインの開発環境(エディタ・ターミナル・ビルド・署名・インストール)にする",
   "type": "module",
   "main": "./dist/index.js",

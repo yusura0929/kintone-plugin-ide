@@ -9,7 +9,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 
 ```js
 (async () => {
-  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.3.0');
+  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.3.1');
   setup({
     installHosts: ['example.cybozu.com'], // インストールしてよい環境
     // fields: { source: 'source_zip', key: 'private_key' }, // フィールドコードを変えたとき
@@ -18,7 +18,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 ```
 
 - バージョンは必ず固定して読む(`@0.3.0`)。範囲で読むと、公開のたびに動きが変わる
-- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.3.0/+esm`
+- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.3.1/+esm`
 - 1ファイル版: `dist/kintone-plugin-ide.iife.js` を入れて、別のファイルで `KintonePluginIDE.setup({ ... })`
 
 ## アプリに要るフィールド
