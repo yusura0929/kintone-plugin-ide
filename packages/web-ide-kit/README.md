@@ -13,7 +13,7 @@ Most in-browser IDEs with a file tree and a terminal run Node.js through WebCont
 - Monaco's own UI in your language (`locale: 'ja'`, `'ko'`, `'zh-cn'`, `'de'`, …)
 
 ```js
-import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.1.0/dist/index.js';
+import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.1.1/dist/index.js';
 
 const vfs = new VFS([
   ['package.json', JSON.stringify({ dependencies: { dayjs: '^1.11.0' } })],
