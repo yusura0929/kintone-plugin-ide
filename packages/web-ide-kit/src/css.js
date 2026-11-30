@@ -77,6 +77,33 @@ export const CSS = `
 .wik-term{position:absolute;inset:0;padding:4px 0 0 10px;background:var(--wik-bg)}
 .wik-term .xterm{height:100%}
 
+/* views: forms in a tab (h(...) + these classes) */
+.wik-view{position:relative;width:100%;height:100%;overflow:auto;background:var(--wik-bg);color:var(--wik-fg)}
+.wik-form{max-width:860px;padding:20px 28px 60px}
+.wik-form h2{font-size:20px;font-weight:600;margin:0 0 4px}
+.wik-form h3{font-size:13px;font-weight:600;margin:26px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--wik-border);text-transform:uppercase;letter-spacing:.04em;color:var(--wik-muted)}
+.wik-form .desc{color:var(--wik-muted);font-size:12px;margin:2px 0 10px}
+.wik-field{display:grid;grid-template-columns:180px 1fr;gap:4px 14px;align-items:start;margin:10px 0}
+.wik-field>label{padding-top:5px;font-weight:600;font-size:12px}
+.wik-field>label small{display:block;font-weight:400;color:var(--wik-muted)}
+.wik-form input[type=text],.wik-form input[type=number],.wik-form input[type=search],.wik-form input:not([type]),.wik-form select,.wik-form textarea{
+  box-sizing:border-box;width:100%;max-width:520px;height:28px;padding:3px 8px;background:var(--wik-input);color:var(--wik-fg);border:1px solid var(--wik-border);border-radius:4px;font:inherit}
+.wik-form textarea{height:auto;min-height:60px;resize:vertical}
+.wik-form input:focus,.wik-form select:focus,.wik-form textarea:focus{outline:1px solid var(--wik-accent);border-color:var(--wik-accent)}
+.wik-form input[type=checkbox],.wik-form input[type=radio]{accent-color:var(--wik-accent)}
+.wik-form .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wik-form .err{color:var(--wik-error);font-size:12px}
+.wik-form table{border-collapse:collapse;width:100%}
+.wik-form td,.wik-form th{border-bottom:1px solid var(--wik-border);padding:4px 6px;text-align:left;font-size:12px;vertical-align:middle}
+.wik-form th{color:var(--wik-muted);font-weight:600}
+.wik-form td input,.wik-form td select{max-width:none}
+.wik-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.wik-card{border:1px solid var(--wik-border);border-radius:8px;padding:12px;cursor:pointer;background:var(--wik-side)}
+.wik-card:hover{border-color:var(--wik-muted)}
+.wik-card.on{border-color:var(--wik-accent);outline:1px solid var(--wik-accent)}
+.wik-card b{display:block;margin-bottom:4px}
+.wik-card small{color:var(--wik-muted)}
+
 /* menus, dialogs, quick open */
 .wik-menu{position:fixed;z-index:30;min-width:200px;padding:4px;background:var(--wik-widget);border:1px solid var(--wik-border);color:var(--wik-fg);border-radius:6px;box-shadow:0 4px 16px #0009;font-size:13px}
 .wik-menu button{all:unset;box-sizing:border-box;display:flex;width:100%;padding:3px 24px 3px 10px;border-radius:4px;cursor:pointer;line-height:20px;gap:20px}

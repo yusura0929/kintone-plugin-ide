@@ -563,6 +563,7 @@ export async function createIDE(o = {}) {
   const ide = {
     vfs, monaco, root, log, ui, tree, editors, terminal: term, icons, typer, themes,
     open, run, close, dirty, typecheck, format, upload, duplicate, quickOpen, download, pickTheme,
+    openView: (v) => editors.openView(v), closeView: (id) => editors.closeView(id),
     markSaved: () => { snapshot(); marks = null; tree.refresh(); editors.refreshTabs(); updateStatus(); },
     savedText: (p) => saved.get(p),
     fileState,

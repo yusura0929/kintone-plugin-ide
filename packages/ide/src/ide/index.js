@@ -13,7 +13,7 @@ import { setupZip } from './actions/zip.js';
 import { setupNpm } from './actions/npm.js';
 import { setupMisc } from './actions/misc.js';
 import { commandsFor } from './commands.js';
-import { SAMPLE } from './sample.js';
+import { setupPluginViews } from '../plugin/views.js';
 
 let opened = null;
 
@@ -71,6 +71,7 @@ async function start() {
       extraLibs: [{ url: CONFIG.CDN.kintoneDts, path: 'node_modules/@types/kintone/index.d.ts' }],
     },
     actions: [
+      { id: 'settings', label: 'プラグインの設定', exclusive: false, run: () => ctx.openSettings() },
       { id: 'save', label: '保存', keys: 'Mod+S', run: () => ctx.save() },
       { id: 'build', label: 'ビルド', keys: 'Mod+B', run: () => ctx.buildOnly() },
       { id: 'download', label: 'ダウンロード', title: 'プラグインの zip をダウンロード', run: async () => { const r = await ctx.buildAndPack(); downloadBlob(r.plugin, r.zipName); } },
@@ -162,17 +163,17 @@ async function start() {
   setupZip(ctx);
   setupNpm(ctx);
   setupMisc(ctx);
+  setupPluginViews(ctx);
 
   // ---- 最初の表示 ----
   const { log } = ide;
-  if (!ctx.state.sourcePaths().length) {
-    log.info('ファイルがありません。サンプル(TypeScript + npm + 設定画面)を入れました。保存すると残ります');
-    ctx.addFiles(Object.entries(SAMPLE));
-  }
+  const empty = !ctx.state.sourcePaths().length;
   await ctx.restoreDraft();
   ide.editors.preload();
   const first = ['src/desktop.ts', 'src/desktop.js', 'manifest.json'].find((p) => vfs.isFile(p)) || ctx.state.sourcePaths()[0];
   if (first) ide.open(first);
+  // まだ何も無いレコードなら、名前とひな形を選ぶところから
+  if (empty) { log.info('ファイルがありません。「新しいプラグイン」で名前とひな形を選んでください(sample でサンプルも入れられます)'); ctx.openWizard(); }
   log.ok('準備ができました。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter インストール / Ctrl/Cmd+P ファイルへ移動');
   if (!canInstall()) log.warn(`${location.hostname} は INSTALL_HOSTS に無いので、インストールはできません(パッケージとダウンロードはできます)`);
   // package.json の通りに node_modules をそろえる(2回目からはブラウザのキャッシュから)
