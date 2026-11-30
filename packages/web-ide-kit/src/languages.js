@@ -39,7 +39,7 @@ export function createExtras(monaco, urls = {}, prettierOptions = {}) {
     emmet = true;
     try {
       const m = await import('emmet-monaco-es');
-      m.emmetHTML?.(monaco, ['html']);
+      m.emmetHTML?.(monaco, ['html', 'vue', 'svelte']);
       m.emmetCSS?.(monaco, ['css', 'scss', 'less']);
     } catch (e) { emmet = false; console.warn('emmet', e); }
   }
