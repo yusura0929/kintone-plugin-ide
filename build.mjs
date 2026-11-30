@@ -11,7 +11,7 @@ const common = {
   target: 'es2020',
   charset: 'utf8',
   legalComments: 'inline',
-  banner: { js: `/* @oshio0929/kintone-plugin-ide v${version} (src/ からビルド) */` },
+  banner: { js: `/* kintone-plugin-ide v${version} (src/ からビルド) */` },
   logLevel: 'info',
 };
 const builds = [

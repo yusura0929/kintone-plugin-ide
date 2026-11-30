@@ -1,5 +1,5 @@
 {
-  "name": "@oshio0929/kintone-plugin-ide",
+  "name": "kintone-plugin-ide",
   "version": "0.3.0",
   "description": "kintone のレコードを、そのままプラグインの開発環境(エディタ・ターミナル・ビルド・署名・インストール)にする",
   "type": "module",
