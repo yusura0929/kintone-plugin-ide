@@ -41,6 +41,21 @@ __export(icon_exports, {
   drawIcon: () => drawIcon,
   iconMaker: () => iconMaker
 });
+async function iconSvg(id, color) {
+  const [set, name] = id.split(":");
+  if (!shapes.has(id)) {
+    shapes.set(id, fetch(`${ICONIFY}/${set}.json?icons=${encodeURIComponent(name)}`).then((r) => r.json()).then((d) => {
+      const icon = d.icons?.[name] || d.aliases?.[name] && d.icons?.[d.aliases[name].parent];
+      if (!icon) throw new Error(`アイコンが見つかりません: ${id}`);
+      return { body: icon.body, w: icon.width || d.width || 24, h: icon.height || d.height || 24 };
+    }).catch((e) => {
+      shapes.delete(id);
+      throw e;
+    }));
+  }
+  const { body, w, h: h2 } = await shapes.get(id);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h2}" width="${SIZE}" height="${SIZE}" color="${color}">${body.replace(/currentColor/g, color)}</svg>`;
+}
 async function loadImage(src) {
   const img = new Image();
   img.crossOrigin = "anonymous";
@@ -67,11 +82,7 @@ async function drawIcon(canvas, o) {
   }
   const pad = Math.round(SIZE * o.padding / 100);
   if (o.mode === "icon" && o.icon) {
-    const [set, name] = o.icon.split(":");
-    const svg = await fetch(`${ICONIFY}/${set}/${name}.svg?color=${encodeURIComponent(o.fg)}&width=${SIZE}&height=${SIZE}`).then((r) => {
-      if (!r.ok) throw new Error(`アイコンを取れませんでした (${r.status})`);
-      return r.text();
-    });
+    const svg = await iconSvg(o.icon, o.fg);
     const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
     try {
       ctx.drawImage(await loadImage(url), pad, pad, SIZE - pad * 2, SIZE - pad * 2);
@@ -260,7 +271,7 @@ function iconMaker({ initial, onApply, log }) {
   sync();
   return el2;
 }
-var ICONIFY, SETS, SIZE, DEFAULT_ICON, toPng;
+var ICONIFY, SETS, SIZE, DEFAULT_ICON, shapes, toPng;
 var init_icon = __esm({
   "src/plugin/icon.js"() {
     init_ui();
@@ -268,6 +279,7 @@ var init_icon = __esm({
     SETS = "material-symbols,mdi,lucide,tabler,ph,fluent,carbon";
     SIZE = 128;
     DEFAULT_ICON = { mode: "icon", icon: "material-symbols:extension", text: "P", bg: "#3498db", fg: "#ffffff", shape: "rounded", padding: 22 };
+    shapes = /* @__PURE__ */ new Map();
     toPng = (canvas) => new Promise((resolve) => canvas.toBlob((b) => b.arrayBuffer().then((a) => resolve(new Uint8Array(a))), "image/png"));
   }
 });

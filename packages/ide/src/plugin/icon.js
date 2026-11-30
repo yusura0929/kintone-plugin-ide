@@ -8,6 +8,21 @@ const SIZE = 128;
 
 export const DEFAULT_ICON = { mode: 'icon', icon: 'material-symbols:extension', text: 'P', bg: '#3498db', fg: '#ffffff', shape: 'rounded', padding: 22 };
 
+// アイコンの形(JSON)を取って、色を付けた SVG にする(.svg の URL は CORS で読めないことがあるので JSON の API を使う)
+const shapes = new Map();
+async function iconSvg(id, color) {
+  const [set, name] = id.split(':');
+  if (!shapes.has(id)) {
+    shapes.set(id, fetch(`${ICONIFY}/${set}.json?icons=${encodeURIComponent(name)}`).then((r) => r.json()).then((d) => {
+      const icon = d.icons?.[name] || (d.aliases?.[name] && d.icons?.[d.aliases[name].parent]);
+      if (!icon) throw new Error(`アイコンが見つかりません: ${id}`);
+      return { body: icon.body, w: icon.width || d.width || 24, h: icon.height || d.height || 24 };
+    }).catch((e) => { shapes.delete(id); throw e; }));
+  }
+  const { body, w, h } = await shapes.get(id);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${SIZE}" height="${SIZE}" color="${color}">${body.replace(/currentColor/g, color)}</svg>`;
+}
+
 async function loadImage(src) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
@@ -31,8 +46,7 @@ export async function drawIcon(canvas, o) {
   if (o.shape !== 'none') { shapePath(ctx, o.shape); ctx.fillStyle = o.bg; ctx.fill(); ctx.clip(); }
   const pad = Math.round((SIZE * o.padding) / 100);
   if (o.mode === 'icon' && o.icon) {
-    const [set, name] = o.icon.split(':');
-    const svg = await fetch(`${ICONIFY}/${set}/${name}.svg?color=${encodeURIComponent(o.fg)}&width=${SIZE}&height=${SIZE}`).then((r) => { if (!r.ok) throw new Error(`アイコンを取れませんでした (${r.status})`); return r.text(); });
+    const svg = await iconSvg(o.icon, o.fg);
     const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     try { ctx.drawImage(await loadImage(url), pad, pad, SIZE - pad * 2, SIZE - pad * 2); } finally { URL.revokeObjectURL(url); }
   } else if (o.mode === 'text') {
