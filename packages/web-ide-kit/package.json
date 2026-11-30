@@ -1,0 +1,62 @@
+{
+  "name": "web-ide-kit",
+  "version": "0.1.0",
+  "description": "An embeddable browser IDE \u2014 file tree, virtual file system, Monaco editor, terminal \u2014 that works without cross-origin isolation.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./vfs": {
+      "import": "./src/vfs.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/vfs.mjs"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "esbuild-plugin-browser": "^0.1.0"
+  },
+  "devDependencies": {
+    "monaco-editor": "0.58.0",
+    "dockview-core": "8.11.0",
+    "@xterm/xterm": "5.5.0",
+    "@xterm/addon-fit": "0.10.0",
+    "xterm-readline": "1.1.2",
+    "emmet-monaco-es": "5.7.0",
+    "dockview": "8.11.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yusura0929/kintone-plugin-ide.git",
+    "directory": "packages/web-ide-kit"
+  },
+  "homepage": "https://github.com/yusura0929/kintone-plugin-ide/tree/main/packages/web-ide-kit#readme",
+  "keywords": [
+    "ide",
+    "browser-ide",
+    "monaco",
+    "file-tree",
+    "terminal",
+    "xterm",
+    "virtual-file-system",
+    "esbuild-wasm",
+    "no-cross-origin-isolation"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

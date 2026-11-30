@@ -7,19 +7,12 @@ export const CONFIG = {
     legacy: { files: 'files', path: 'path', content: 'content' },
   },
   INSTALL_HOSTS: [], // インストールしてよい環境(setup の installHosts で渡す)。空ならインストールしない
-  THEME: 'vitesse-dark',
   CDN: {
-    monaco: 'https://esm.sh/modern-monaco@0.3.8', // 0.4 系は言語サービスが動かない(kintone 上で確認)
-    trees: 'https://esm.sh/@pierre/trees@1.0.0',
-    xterm: 'https://esm.sh/@xterm/xterm@5.5.0',
-    xtermCss: 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css',
-    xtermFit: 'https://esm.sh/@xterm/addon-fit@0.10.0',
-    xtermReadline: 'https://esm.sh/xterm-readline@1.1.2',
+    // 画面(ツリー・エディタ・ターミナル)。jsDelivr の素のファイルを読む(ワーカーとフォントが隣にあるため)
+    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.1.0/dist/index.js',
     esbuild: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js',
     esbuildWasm: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm',
     validator: 'https://esm.sh/@kintone/plugin-manifest-validator@12.0.1',
-    prettier: 'https://esm.sh/prettier@3/standalone',
-    prettierPlugins: ['babel', 'estree', 'typescript', 'postcss', 'html', 'markdown', 'yaml'].map((p) => `https://esm.sh/prettier@3/plugins/${p}`),
     // kintone の型(@kintone/dts-gen)。tsconfig.json の types に URL のまま書ける
     kintoneDts: 'https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts',
     // .svelte / .vue のコンパイラは package.json のバージョン(:range)に合わせる
@@ -50,7 +43,7 @@ function merge(target, src) {
     else target[k] = v;
   }
 }
-export function configure({ installHosts, fields, theme, cdn } = {}) {
-  merge(CONFIG, { INSTALL_HOSTS: installHosts, FIELDS: fields, THEME: theme, CDN: cdn });
+export function configure({ installHosts, fields, cdn } = {}) {
+  merge(CONFIG, { INSTALL_HOSTS: installHosts, FIELDS: fields, CDN: cdn });
   return CONFIG;
 }

@@ -6,7 +6,7 @@ import { downloadBlob, pickFile } from '../../util/dom.js';
 import { dirname, normalize, safeName, isVendor } from '../../util/path.js';
 
 export function setupZip(ctx) {
-  const { state, log, ui } = ctx;
+  const { state, log } = ctx;
 
   async function importZipBytes(bytes, name) {
     const unpacked = await unpack(bytes).catch(() => null);
@@ -40,20 +40,18 @@ export function setupZip(ctx) {
     downloadBlob(zipSync(entries, { level: 9 }), name);
     log.ok(`ソースを書き出しました: ${name}(node_modules は入れていません)`);
   }
-  for (const target of [ui.editorEl, ui.treeEl]) {
-    target.addEventListener('dragover', (e) => { if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) { e.preventDefault(); ui.editorEl.classList.add('drop'); } });
-    target.addEventListener('dragleave', () => ui.editorEl.classList.remove('drop'));
-    target.addEventListener('drop', (e) => {
-      const list = [...e.dataTransfer.files];
-      const f = list[0];
-      ui.editorEl.classList.remove('drop');
-      if (!f) return;
-      e.preventDefault();
-      ctx.run(async () => {
-        if (/\.zip$/i.test(f.name)) await importZipBytes(new Uint8Array(await f.arrayBuffer()), f.name);
-        else await ctx.uploadFiles(ctx.current && !isVendor(ctx.current) ? dirname(ctx.current) : '', list);
-      });
-    }, true);
-  }
+  // zip をエディタの側にドロップすると取り込む(エクスプローラーにドロップしたものは、そのままファイルとして置く)
+  const root = ctx.ide.root;
+  root.addEventListener('dragover', (e) => { if (!e.target.closest('.wik-tree') && [...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) e.preventDefault(); });
+  root.addEventListener('drop', (e) => {
+    if (e.target.closest('.wik-tree')) return;
+    const f = e.dataTransfer?.files?.[0];
+    if (!f) return;
+    e.preventDefault(); e.stopPropagation();
+    ctx.run(async () => {
+      if (/\.zip$/i.test(f.name)) await importZipBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+      else await ctx.uploadFiles(ctx.current && !isVendor(ctx.current) ? dirname(ctx.current) : '', [...e.dataTransfer.files]);
+    });
+  }, true);
   Object.assign(ctx, { importZip, exportZip });
 }

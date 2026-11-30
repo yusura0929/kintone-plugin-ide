@@ -1,0 +1,442 @@
+// createIDE: puts the pieces together (explorer, editors, terminal, status bar) and returns the API.
+import { CSS } from './css.js';
+import { messages } from './i18n.js';
+import { createIcons } from './icons.js';
+import { installMonacoEnvironment, DEFAULT_COMPILER_OPTIONS, ENV_DTS } from './monaco.js';
+import { createEditors } from './editors.js';
+import { createExtras } from './languages.js';
+import { createTerminal, parseArgs } from './terminal.js';
+import { createTree } from './tree.js';
+import { createTypeAcquirer } from './types.js';
+import { createUI, h, ICONS } from './ui.js';
+import { VFS, basename, decode, dirname, join, normalize } from './vfs.js';
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+const keyLabel = (k) => k.replace('Mod', isMac ? '⌘' : 'Ctrl').replace(/\+/g, isMac ? '' : '+');
+function matchKeys(e, spec) {
+  if (!spec) return false;
+  const parts = spec.split('+');
+  const key = parts.pop().toLowerCase();
+  const want = { mod: parts.includes('Mod'), shift: parts.includes('Shift'), alt: parts.includes('Alt') };
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  const k = e.key.toLowerCase() === ' ' ? 'space' : e.key.toLowerCase();
+  return mod === want.mod && e.shiftKey === want.shift && e.altKey === want.alt && (k === key || e.code.toLowerCase() === `key${key}`);
+}
+
+/**
+ * @param {import('./index.d.ts').IDEOptions} o
+ */
+export async function createIDE(o = {}) {
+  const base = o.base;
+  const T = messages(o.locale, o.messages);
+  const vfs = o.vfs instanceof VFS ? o.vfs : new VFS(o.files || []);
+  const isVendor = o.isVendor || (() => false);
+
+  // ---- saved state (for dirty marks) ----
+  const saved = new Map();
+  let savedDirs = new Set();
+  const snapshot = () => {
+    saved.clear();
+    for (const [p, v] of vfs.walk('', (p) => !isVendor(p))) saved.set(p, v);
+    savedDirs = new Set(vfs.folders().filter((d) => !isVendor(d)));
+  };
+  if (o.saved) { for (const [p, v] of o.saved) saved.set(p, v); savedDirs = new Set(vfs.folders()); } else snapshot();
+  const same = (a, b) => a === b || (a instanceof Uint8Array && b instanceof Uint8Array && a.length === b.length && a.every((x, i) => x === b[i]));
+  const fileState = (p) => (isVendor(p) ? null : !saved.has(p) ? 'added' : same(saved.get(p), vfs.read(p)) ? null : 'modified');
+  function dirty() {
+    const out = [];
+    for (const [p] of vfs.walk('', (p) => !isVendor(p))) if (fileState(p)) out.push(p);
+    for (const p of saved.keys()) if (!vfs.isFile(p)) out.push(p);
+    for (const d of vfs.folders()) if (!isVendor(d) && !savedDirs.has(d) && !vfs.list(d).length) out.push(d + '/');
+    for (const d of savedDirs) if (!vfs.isDir(d)) out.push(d + '/');
+    return out;
+  }
+
+  // ---- styles ----
+  if (!document.getElementById('wik-style')) document.head.append(h('style', { id: 'wik-style', textContent: CSS }));
+  if (base && !document.getElementById('wik-css')) {
+    document.head.append(h('link', { id: 'wik-css', rel: 'stylesheet', href: new URL('./index.css', base).href }));
+  }
+
+  // ---- skeleton ----
+  const titleEl = h('div', { className: 'wik-title' });
+  const actionsEl = h('div', { style: { display: 'flex', gap: '6px' } });
+  const bar = h('div', { className: 'wik-bar' }, titleEl, actionsEl);
+  const treeHost = h('div', { style: { flex: '1', minHeight: '0', display: 'flex', flexDirection: 'column' } });
+  const headButtons = h('div', { style: { display: 'flex' } });
+  const explorer = h('div', { className: 'wik-explorer' }, h('div', { className: 'wik-explorer-head' }, h('span', { textContent: o.explorerTitle || T.explorer }), headButtons), treeHost);
+  const side = h('div', { style: { position: 'relative', minWidth: '0', borderRight: '1px solid var(--wik-border)' } }, explorer);
+  const editorsHost = h('div', { style: { position: 'relative', minWidth: '0', minHeight: '0' } });
+  const termHost = h('div', { className: 'wik-term' });
+  const termWrap = h('div', { style: { position: 'relative', minHeight: '0', borderTop: '1px solid var(--wik-border)' } }, termHost);
+  const sashV = h('div', { style: { cursor: 'col-resize', zIndex: 3, margin: '0 -2px', width: '4px' } });
+  const sashH = h('div', { style: { cursor: 'row-resize', zIndex: 3, margin: '-2px 0', height: '4px' } });
+  const main = h('div', { className: 'wik-dock', style: { display: 'grid', gridTemplateColumns: 'var(--wik-side-w,260px) 0 1fr', gridTemplateRows: '1fr 0 var(--wik-term-h,220px)' } });
+  side.style.gridRow = '1 / 4'; sashV.style.gridRow = '1 / 4'; sashV.style.gridColumn = '2';
+  editorsHost.style.gridColumn = '3'; sashH.style.gridColumn = '3'; termWrap.style.gridColumn = '3';
+  main.append(side, sashV, editorsHost, sashH, termWrap);
+  const statusEl = h('div', { className: 'wik-status' });
+  const root = h('div', { className: `wik-root${o.mount ? ' wik-inline' : ''}` }, bar, main, statusEl);
+  (o.mount || document.body).append(root);
+  const prevOverflow = document.body.style.overflow;
+  if (!o.mount) document.body.style.overflow = 'hidden';
+  const drag = (handle, onMove) => {
+    handle.addEventListener('pointerdown', (e) => {
+      handle.setPointerCapture(e.pointerId);
+      const move = (ev) => onMove(ev, main.getBoundingClientRect());
+      const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); };
+      handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up);
+    });
+  };
+  drag(sashV, (e, r) => root.style.setProperty('--wik-side-w', `${Math.min(r.width - 300, Math.max(160, e.clientX - r.left))}px`));
+  drag(sashH, (e, r) => root.style.setProperty('--wik-term-h', `${Math.min(r.height - 120, Math.max(60, r.bottom - e.clientY))}px`));
+  const ui = createUI(root, T);
+  let closed = false;
+
+  // ---- terminal (first, so logs have a place) ----
+  const term = createTerminal(termHost, { onLink: (p, line, col) => open(normalize(p), { line, column: col }) });
+  const log = term.log;
+
+  // ---- one heavy task at a time ----
+  let busy = false;
+  const actionButtons = [];
+  async function run(fn) {
+    if (busy) { log.warn(T.busy); return undefined; }
+    busy = true;
+    for (const b of actionButtons) if (!b.dataset.always) b.disabled = true;
+    try { return await fn(); } catch (e) { console.error(e); log.error(e?.message || String(e)); return undefined; } finally {
+      busy = false;
+      for (const b of actionButtons) b.disabled = false;
+    }
+  }
+
+  // ---- icons, tree ----
+  const icons = createIcons({ cdn: o.cdn?.icons });
+  // changed files and the folders that contain them, computed once per change
+  let marks = null;
+  const getMarks = () => {
+    if (marks) return marks;
+    const files = new Map(), dirs = new Map();
+    for (const [p] of vfs.walk('', (x) => !isVendor(x))) {
+      const st = fileState(p);
+      if (!st) continue;
+      files.set(p, st);
+      for (let d = dirname(p); d; d = dirname(d)) { if (st === 'modified') dirs.set(d, 'modified'); else if (!dirs.has(d)) dirs.set(d, 'added'); }
+    }
+    return (marks = { files, dirs });
+  };
+  vfs.onChange(() => { marks = null; });
+  const decorate = (p, isDir) => {
+    if (isVendor(p)) return { className: 'ignored' };
+    const st = isDir ? getMarks().dirs.get(p) : getMarks().files.get(p);
+    if (!st) return null;
+    return isDir ? { className: st, badge: '•' } : { className: st, badge: st === 'added' ? 'U' : 'M', title: `${p} — ${st === 'added' ? 'Untracked' : 'Modified'}` };
+  };
+  const tree = createTree({
+    vfs, container: treeHost, icons, messages: T.tree, decorate,
+    readonly: (p) => isVendor(p),
+    onOpen: (p, { pinned }) => open(p, { pinned, focus: pinned }),
+    onContextMenu: ({ path, dir, x, y }) => contextMenu(path, dir, x, y),
+    onDelete: (paths) => removePaths(paths),
+    onDropFiles: (dir, files) => run(() => upload(dir, files)),
+  });
+  const headBtn = (svg, title, fn) => { const b = h('button', { className: 'wik-icon-btn', title, onclick: fn }); b.innerHTML = svg; return b; };
+  headButtons.append(
+    headBtn(ICONS.newFile, T.newFile, () => tree.startCreate(selectedDir(), 'file')),
+    headBtn(ICONS.newFolder, T.newFolder, () => tree.startCreate(selectedDir(), 'folder')),
+    headBtn(ICONS.upload, T.upload, () => pickAndUpload(selectedDir())),
+    headBtn(ICONS.collapse, T.collapseAll, () => { for (const d of tree.expandedPaths()) tree.collapse(d); }),
+  );
+  const selectedDir = () => { const s = tree.selected(); return !s ? '' : vfs.isDir(s) ? s : dirname(s); };
+
+  // ---- monaco ----
+  log.info(T.loadingEditor);
+  const monaco = installMonacoEnvironment(base);
+  const ts = monaco.typescript;
+  const compilerOptions = { ...DEFAULT_COMPILER_OPTIONS, ...o.typescript?.compilerOptions };
+  ts.typescriptDefaults.setCompilerOptions(compilerOptions);
+  ts.javascriptDefaults.setCompilerOptions(compilerOptions);
+  ts.typescriptDefaults.setEagerModelSync(true);
+  const addLib = (content, path) => { ts.typescriptDefaults.addExtraLib(content, path); ts.javascriptDefaults.addExtraLib(content, path); };
+  addLib(ENV_DTS + (o.typescript?.env || ''), 'file:///node_modules/@types/web-ide-kit-env/index.d.ts');
+  for (const lib of o.typescript?.extraLibs || []) {
+    const path = `file:///${normalize(lib.path)}`;
+    if (lib.content != null) addLib(lib.content, path);
+    else if (lib.url) fetch(lib.url).then((r) => r.text()).then((t) => addLib(t, path)).catch((e) => log.warn(`types: ${lib.url} (${e.message})`));
+  }
+  const typer = createTypeAcquirer({ addLib: (c, p) => addLib(c, p), cdn: o.cdn?.types, log: { info: () => {}, warn: (t) => console.warn(t) } });
+  const acquireTypes = () => {
+    if (o.typescript?.acquireTypes === false) return;
+    try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); typer.acquireAll({ ...pkg.devDependencies, ...pkg.dependencies }); } catch {}
+  };
+  const extras = createExtras(monaco, o.cdn?.extras, o.prettier);
+
+  let current = null, currentEditor = null;
+  const editors = createEditors({
+    monaco, vfs, container: editorsHost, icons, T, isVendor,
+    isDirty: (p) => getMarks().files.has(p),
+    savedText: (p) => { const v = saved.get(p); return typeof v === 'string' ? v : ''; },
+    editorOptions: o.editorOptions,
+    onActive: (p, ed) => { current = p; currentEditor = ed; if (p && o.followActive !== false) tree.reveal(p, { select: true }); updateStatus(); },
+    onEditorCreated: (ed) => {
+      extras.enableEmmet();
+      // ide actions with keys also work while typing, and show in the F1 palette
+      for (const a of actions) addEditorAction(ed, a);
+    },
+  });
+  editors.preload();
+  acquireTypes();
+
+  function open(path, opts = {}) {
+    path = normalize(path);
+    if (!vfs.isFile(path)) { log.warn(`${path}: not found`); return null; }
+    tree.reveal(path);
+    return editors.open(path, opts);
+  }
+
+  // ---- file operations ----
+  async function removePaths(paths) {
+    paths = paths.filter((p) => !isVendor(p));
+    if (!paths.length) return;
+    const count = paths.reduce((n, p) => n + (vfs.isDir(p) ? vfs.paths(p).length || 1 : 1), 0);
+    if (!(await ui.confirm(T.deleteTitle(count, basename(paths[0])), paths.join('\n'), { ok: T.deleteOk, danger: true }))) return;
+    vfs.batch(() => { for (const p of paths) vfs.remove(p); });
+  }
+  function pickAndUpload(dir) {
+    const input = h('input', { type: 'file', multiple: true });
+    input.onchange = () => run(() => upload(dir, [...input.files]));
+    input.click();
+  }
+  async function upload(dir, files) {
+    if (!files.length || isVendor(dir || '.')) return;
+    const targets = files.map((f) => [join(dir, f.name), f]);
+    const exists = targets.filter(([p]) => vfs.has(p)).map(([p]) => p);
+    if (exists.length && !(await ui.confirm(T.overwriteTitle, exists.join('\n'), { ok: T.overwrite, danger: true }))) return;
+    for (const [p, f] of targets) {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const v = /^(image|audio|video|font)\//.test(f.type) || /\.(png|jpe?g|gif|webp|ico|bmp|avif|woff2?|ttf|otf|pdf|zip)$/i.test(p) ? bytes : decode(bytes);
+      vfs.write(p, v);
+      log.ok(`${p} (${f.size.toLocaleString()} bytes)`);
+    }
+    if (targets.length === 1) open(targets[0][0]);
+  }
+  async function format(paths) {
+    let n = 0;
+    for (const p of paths) {
+      const text = vfs.read(p);
+      if (typeof text !== 'string' || isVendor(p)) continue;
+      try {
+        const out = await extras.format(p, text);
+        if (out != null && out !== text) { vfs.write(p, out); n++; }
+      } catch (e) { log.error(`${p}: ${e.message.split('\n')[0]}`); }
+    }
+    return n;
+  }
+  function contextMenu(path, isDir, x, y) {
+    const ro = path && isVendor(path);
+    const dir = !path ? '' : isDir ? path : dirname(path);
+    const items = [
+      { label: T.newFile, run: () => tree.startCreate(dir, 'file'), disabled: ro },
+      { label: T.newFolder, run: () => tree.startCreate(dir, 'folder'), disabled: ro },
+      { label: T.upload, run: () => pickAndUpload(dir), disabled: ro },
+    ];
+    if (path) {
+      items.push('-');
+      if (!isDir) items.push({ label: T.openToSide, run: () => editors.open(path, { side: true }) });
+      if (!isDir && !ro && typeof vfs.read(path) === 'string') items.push({ label: T.compare, run: () => editors.open(path, { kind: 'diff' }) });
+      items.push('-',
+        { label: T.rename, keys: 'F2', run: () => tree.startRename(path), disabled: ro },
+        { label: T.duplicate, run: () => duplicate(path), disabled: ro },
+        { label: T.delete, keys: isMac ? '⌘⌫' : 'Delete', run: () => removePaths([path]), disabled: ro },
+        '-',
+        { label: T.copyPath, run: () => navigator.clipboard?.writeText(path) });
+      if (!isDir && !ro) items.push({ label: T.format, run: () => run(() => format([path])) });
+    }
+    const more = o.contextMenu?.({ path, dir: isDir, readonly: !!ro, ide }) || [];
+    if (more.length) items.push('-', ...more);
+    ui.menu(items, x, y);
+  }
+  function duplicate(p) {
+    const isDir = vfs.isDir(p);
+    let to;
+    for (let i = 1; ; i++) {
+      to = isDir ? `${p}-copy${i > 1 ? i : ''}` : p.replace(/(\.[^./]+)?$/, `-copy${i > 1 ? i : ''}$1`);
+      if (!vfs.has(to)) break;
+    }
+    vfs.copy(p, to);
+    tree.reveal(to);
+    return to;
+  }
+
+  // ---- actions (top bar buttons + keys + F1) ----
+  const actions = [];
+  function addEditorAction(ed, a) {
+    if (!a.keys && !a.palette) return;
+    const K = monaco.KeyMod, C = monaco.KeyCode;
+    const parts = a.keys ? a.keys.split('+') : [];
+    const key = parts.pop();
+    let kb = 0;
+    if (parts.includes('Mod')) kb |= K.CtrlCmd;
+    if (parts.includes('Shift')) kb |= K.Shift;
+    if (parts.includes('Alt')) kb |= K.Alt;
+    const code = key && (C[`Key${key.toUpperCase()}`] ?? C[key] ?? C[`Digit${key}`]);
+    ed.addAction({ id: `wik.${a.id}`, label: a.label, keybindings: code != null ? [kb | code] : [], run: () => runAction(a) });
+  }
+  const runAction = (a) => (a.exclusive === false ? a.run(ide) : run(() => a.run(ide)));
+  function addAction(a) {
+    actions.push(a);
+    if (a.button !== false) {
+      const b = h('button', { className: `wik-btn${a.primary ? ' primary' : ''}`, textContent: a.label, title: a.keys ? `${a.title || a.label} (${keyLabel(a.keys)})` : a.title || '', onclick: () => runAction(a) });
+      if (a.exclusive === false) b.dataset.always = '1';
+      actionButtons.push(b);
+      actionsEl.append(b);
+      a.element = b;
+    }
+    if (currentEditor) addEditorAction(currentEditor, a);
+  }
+  for (const a of o.actions || []) addAction(a);
+
+  // keys work wherever the focus is while the IDE covers the page (inside the IDE when it is mounted in an element)
+  const onKey = (e) => {
+    if (e.isComposing || closed) return;
+    if (o.mount && !root.contains(e.target)) return;
+    if (matchKeys(e, 'Mod+P')) { e.preventDefault(); e.stopPropagation(); quickOpen(); return; }
+    if (matchKeys(e, 'Mod+`') || (e.ctrlKey && e.code === 'Backquote')) { e.preventDefault(); term.focus(); return; }
+    for (const a of actions) {
+      if (a.keys && matchKeys(e, a.keys)) { e.preventDefault(); e.stopPropagation(); runAction(a); return; }
+    }
+  };
+  document.addEventListener('keydown', onKey, true);
+  const quickOpen = () => ui.quickOpen(vfs.paths('', (p) => !isVendor(p)).sort(), { iconOf: (p) => icons.file(basename(p)), onPick: (p) => open(p) });
+
+  // ---- commands ----
+  const commands = new Map();
+  const register = (name, def) => { commands.set(name, typeof def === 'function' ? { run: def } : def); };
+  async function exec(line) {
+    const { args, flags, all } = parseArgs(line);
+    if (!args.length) return;
+    const [name, ...rest] = args;
+    const cmd = commands.get(name);
+    if (!cmd) { log.error(T.unknownCommand(name)); return; }
+    return cmd.exclusive === false ? cmd.run(rest, { flags, all, line, ide }) : run(() => cmd.run(rest, { flags, all, line, ide }));
+  }
+  const p0 = (a) => normalize(a || '');
+  register('help', { exclusive: false, help: 'list commands', run: () => {
+    for (const [n, c] of [...commands].sort()) log.plain(`  \x1b[36m${(c.usage || n).padEnd(36)}\x1b[0m ${c.help || ''}`);
+  } });
+  register('clear', { exclusive: false, help: 'clear the terminal', run: () => term.clear() });
+  register('ls', { exclusive: false, usage: 'ls [dir]', help: 'list a folder', run: ([d]) => {
+    for (const c of vfs.list(p0(d))) log.plain(c.dir ? `\x1b[34m${c.name}/\x1b[0m` : c.name);
+  } });
+  register('cat', { exclusive: false, usage: 'cat <file>', help: 'print a file', run: ([f]) => { const t = vfs.read(p0(f)); if (t == null) throw new Error(`${f}: not found`); log.plain(typeof t === 'string' ? t : `(binary, ${t.length} bytes)`); } });
+  register('open', { exclusive: false, usage: 'open <file>', help: 'open a file (Ctrl/Cmd+P to search)', run: ([f]) => (f ? open(p0(f)) : quickOpen()) });
+  register('touch', { exclusive: false, usage: 'touch <file>', help: 'create a file', run: ([f]) => { const p = p0(f); if (!p) throw new Error('touch <file>'); if (!vfs.has(p)) vfs.write(p, ''); open(p); } });
+  register('mkdir', { exclusive: false, usage: 'mkdir <dir>', help: 'create a folder', run: ([d]) => { const p = p0(d); if (!p) throw new Error('mkdir <dir>'); vfs.mkdir(p); tree.reveal(p); } });
+  register('rm', { usage: 'rm <path>...', help: 'delete files or folders', run: (ps) => removePaths(ps.map(p0)) });
+  register('mv', { exclusive: false, usage: 'mv <from> <to>', help: 'move or rename', run: ([a, b]) => { if (!a || !b) throw new Error('mv <from> <to>'); let to = p0(b); if (vfs.isDir(to)) to = join(to, basename(p0(a))); vfs.rename(p0(a), to); tree.reveal(to); } });
+  register('cp', { exclusive: false, usage: 'cp <from> <to>', help: 'copy', run: ([a, b]) => { if (!a || !b) throw new Error('cp <from> <to>'); vfs.copy(p0(a), p0(b)); tree.reveal(p0(b)); } });
+  register('grep', { exclusive: false, usage: 'grep <text|/regex/> [--all]', help: 'search file contents', run: (rest, { flags }) => {
+    const pattern = rest.join(' ');
+    if (!pattern) throw new Error('grep <text|/regex/>');
+    const re = /^\/.+\/[gimsuy]*$/.test(pattern)
+      ? new RegExp(pattern.slice(1, pattern.lastIndexOf('/')), pattern.slice(pattern.lastIndexOf('/') + 1).replace('g', '') + 'g')
+      : new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    let n = 0;
+    for (const [p, text] of [...vfs.walk('', (p) => flags.includes('--all') || !isVendor(p))].sort()) {
+      if (typeof text !== 'string') continue;
+      text.split('\n').forEach((line, i) => { for (const m of line.matchAll(re)) if (n++ < 300) log.plain(`${p}:${i + 1}:${m.index + 1}  ${line.trim().slice(0, 140)}`); });
+    }
+    log.info(n ? `${n} matches${n > 300 ? ' (first 300 shown)' : ''}` : 'no matches');
+  } });
+  register('format', { usage: 'format [path]', help: 'format with Prettier (Alt+Shift+F in the editor)', run: async ([p]) => {
+    const n = await format(p ? [p0(p)] : vfs.paths('', (x) => !isVendor(x)));
+    log.ok(`formatted ${n} file(s)`);
+  } });
+  register('diff', { exclusive: false, usage: 'diff [file]', help: 'compare with the saved version', run: ([p]) => { const f = p ? p0(p) : current; if (f) editors.open(f, { kind: 'diff' }); } });
+  for (const [n, c] of Object.entries(o.commands || {})) register(n, c);
+
+  // ---- status bar ----
+  let problems = { errors: 0, warnings: 0 };
+  const countProblems = () => {
+    const ms = monaco.editor.getModelMarkers({}).filter((m) => { const p = editors.pathOf(m.resource); return vfs.isFile(p) && !isVendor(p); });
+    problems = { errors: ms.filter((m) => m.severity >= 8).length, warnings: ms.filter((m) => m.severity === 4).length, markers: ms };
+    updateStatus();
+  };
+  let markerTimer;
+  monaco.editor.onDidChangeMarkers(() => { clearTimeout(markerTimer); markerTimer = setTimeout(countProblems, 200); });
+  function updateStatus() {
+    const n = dirty().length;
+    const t = typeof o.title === 'function' ? o.title(ide) : o.title || '';
+    titleEl.replaceChildren(t, n ? h('small', { textContent: `● ${n}` }) : '');
+    const pos = currentEditor?.getPosition();
+    const probBtn = h('button', { title: T.problems, textContent: `⊗ ${problems.errors}  ⚠ ${problems.warnings}`, onclick: () => printProblems() });
+    const extra = o.status?.(ide) || [];
+    statusEl.replaceChildren(
+      probBtn,
+      h('span', { textContent: current || '' }),
+      h('span', { className: 'sp' }),
+      ...extra.map((x) => (typeof x === 'string' ? h('span', { textContent: x }) : x)),
+      pos ? h('span', { textContent: `Ln ${pos.lineNumber}, Col ${pos.column}` }) : '',
+    );
+  }
+  function printProblems() {
+    countProblems();
+    for (const m of problems.markers || []) (m.severity >= 8 ? log.error : log.warn)(`${editors.pathOf(m.resource)}:${m.startLineNumber}:${m.startColumn} ${m.message.split('\n')[0]}`);
+    if (!problems.markers?.length) log.ok('no problems');
+  }
+  /** waits until the TypeScript worker has stopped updating markers, then counts */
+  async function typecheck({ quiet = false, first = false } = {}) {
+    editors.preload();
+    await new Promise((resolve) => {
+      const quietMs = first ? 1500 : 700;
+      let t = setTimeout(done, quietMs);
+      const sub = monaco.editor.onDidChangeMarkers(() => { clearTimeout(t); t = setTimeout(done, quietMs); });
+      const hard = setTimeout(done, first ? 15000 : 6000);
+      function done() { clearTimeout(t); clearTimeout(hard); sub.dispose(); resolve(); }
+    });
+    countProblems();
+    if (!quiet || problems.errors) printProblems();
+    return problems.errors;
+  }
+
+  // ---- follow the VFS ----
+  let refreshTimer;
+  vfs.onChange((changes) => {
+    if (changes.some((c) => c.path === 'package.json')) acquireTypes();
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => { tree.refresh(); editors.refreshTabs(); updateStatus(); o.onChange?.(ide, changes); }, 60);
+  });
+
+  // ---- close ----
+  async function close({ force = false } = {}) {
+    if (closed) return true;
+    if (!force && o.beforeClose && (await o.beforeClose(ide)) === false) return false;
+    closed = true;
+    ui.closeMenu();
+    document.removeEventListener('keydown', onKey, true);
+    term.dispose(); editors.dispose(); tree.dispose();
+    root.remove();
+    if (!o.mount) document.body.style.overflow = prevOverflow;
+    o.onClose?.(ide);
+    return true;
+  }
+
+  const ide = {
+    vfs, monaco, root, log, ui, tree, editors, terminal: term, icons, typer,
+    open, run, close, dirty, typecheck, format, upload, duplicate, quickOpen,
+    markSaved: () => { snapshot(); marks = null; tree.refresh(); editors.refreshTabs(); updateStatus(); },
+    savedText: (p) => saved.get(p),
+    fileState,
+    commands: { register, exec, list: () => [...commands.keys()] },
+    addAction,
+    refresh: () => { tree.refresh(); editors.refreshTabs(); updateStatus(); },
+    get current() { return current; },
+    get editor() { return currentEditor; },
+    get problems() { return problems; },
+    get busy() { return busy; },
+  };
+  updateStatus();
+  term.repl(exec);
+  if (o.open) open(o.open);
+  return ide;
+}

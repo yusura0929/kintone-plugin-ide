@@ -1,0 +1,1330 @@
+/* kintone-plugin-ide v0.4.0 (src/ からビルド) */
+
+// src/config.js
+import { SHARED_RUNTIMES } from "esbuild-plugin-browser";
+var CONFIG = {
+  FIELDS: {
+    source: "source_zip",
+    // 添付ファイル: ソース一式の zip(node_modules は入れない)
+    key: "private_key",
+    zip: "plugin_zip",
+    id: "plugin_id",
+    testApp: "test_app",
+    // 前の版(サブテーブルにソースを展開していた頃)のフィールド。あれば最初の1回だけ読んで zip に移す
+    legacy: { files: "files", path: "path", content: "content" }
+  },
+  INSTALL_HOSTS: [],
+  // インストールしてよい環境(setup の installHosts で渡す)。空ならインストールしない
+  CDN: {
+    // 画面(ツリー・エディタ・ターミナル)。jsDelivr の素のファイルを読む(ワーカーとフォントが隣にあるため)
+    kit: "https://cdn.jsdelivr.net/npm/web-ide-kit@0.1.0/dist/index.js",
+    esbuild: "https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js",
+    esbuildWasm: "https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm",
+    validator: "https://esm.sh/@kintone/plugin-manifest-validator@12.0.1",
+    // kintone の型(@kintone/dts-gen)。tsconfig.json の types に URL のまま書ける
+    kintoneDts: "https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts",
+    // .svelte / .vue のコンパイラは package.json のバージョン(:range)に合わせる
+    compilers: {
+      svelte: "https://esm.sh/svelte@:range/compiler?target=es2020&bundle",
+      vue: "https://esm.sh/@vue/compiler-sfc@:range?target=es2020&bundle",
+      sass: "https://esm.sh/sass@1?target=es2020&bundle",
+      less: "https://esm.sh/less@4?target=es2020&bundle",
+      yaml: "https://esm.sh/js-yaml@4?target=es2020&bundle"
+    },
+    npm: "https://esm.sh",
+    registry: "https://registry.npmjs.org"
+  }
+};
+var F = CONFIG.FIELDS;
+var BINARY_PREFIX = "base64:";
+var SETTINGS_KEY = "kintone-plugin-ide:settings";
+var NODE_MODULES = "node_modules/";
+var isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+function merge(target, src) {
+  for (const [k, v] of Object.entries(src)) {
+    if (v === void 0) continue;
+    if (isObj(v) && isObj(target[k])) merge(target[k], v);
+    else target[k] = v;
+  }
+}
+function configure({ installHosts, fields, cdn } = {}) {
+  merge(CONFIG, { INSTALL_HOSTS: installHosts, FIELDS: fields, CDN: cdn });
+  return CONFIG;
+}
+
+// src/deps.js
+var once = (fn) => {
+  let p;
+  return () => p ?? (p = fn());
+};
+var loadKit = once(() => import(
+  /* @vite-ignore */
+  CONFIG.CDN.kit
+));
+var loadValidator = once(() => import(CONFIG.CDN.validator).then((m) => m.default || m));
+var loadEsbuild = once(async () => {
+  const es = await import(CONFIG.CDN.esbuild);
+  try {
+    await es.initialize({ wasmURL: CONFIG.CDN.esbuildWasm });
+  } catch (e) {
+    if (!/more than once/.test(e.message)) throw e;
+  }
+  return es;
+});
+var compilers = /* @__PURE__ */ new Map();
+function loadCompiler(name, range = "") {
+  const url = CONFIG.CDN.compilers[name].replace(":range", range);
+  if (!compilers.has(url)) compilers.set(url, import(url).catch((e) => {
+    compilers.delete(url);
+    throw new Error(`${name} のコンパイラを読めませんでした: ${e.message}`);
+  }));
+  return compilers.get(url);
+}
+
+// src/kintone/api.js
+var apiUrl = (p) => kintone.api.url(p, true);
+var api = (p, method, body) => kintone.api(apiUrl(p), method, body);
+var apiError = (e) => {
+  const code = e && (e.code || e.error && e.error.code);
+  const msg = e && (e.message || e.error && e.error.message) || String(e);
+  return code === "CB_NO02" ? "kintoneシステム管理者の権限がありません" : code ? `${msg} (${code})` : msg;
+};
+var canInstall = () => CONFIG.INSTALL_HOSTS.includes(location.hostname);
+async function downloadFile(fileKey) {
+  const res = await fetch(`${apiUrl("/k/v1/file.json")}?fileKey=${encodeURIComponent(fileKey)}`, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+  if (!res.ok) throw new Error(`ファイルの取得に失敗しました (${res.status})`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+async function uploadFile(bytes, name, type = "application/octet-stream") {
+  const form = new FormData();
+  form.append("__REQUEST_TOKEN__", kintone.getRequestToken());
+  form.append("file", new Blob([bytes], { type }), name);
+  const res = await fetch(apiUrl("/k/v1/file.json"), { method: "POST", headers: { "X-Requested-With": "XMLHttpRequest" }, body: form });
+  if (!res.ok) throw new Error(`アップロードに失敗しました (${res.status})`);
+  return (await res.json()).fileKey;
+}
+
+// src/util/settings.js
+var DEFAULTS = { prod: false, watch: false, typecheck: true, format: false };
+var loadSettings = () => {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+  } catch {
+    return { ...DEFAULTS };
+  }
+};
+var saveSettings = (s) => {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+  } catch {
+  }
+};
+
+// src/util/dom.js
+var el = (tag, attrs = {}, ...children) => {
+  const e = Object.assign(document.createElement(tag), attrs);
+  for (const c of children) if (c != null) e.append(c);
+  return e;
+};
+function downloadBlob(bytes, name, type = "application/zip") {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  el("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1e4);
+}
+var pickFile = (accept) => new Promise((resolve) => {
+  const input = el("input", { type: "file", accept });
+  input.onchange = () => resolve(input.files[0] || null);
+  input.click();
+});
+
+// src/util/path.js
+var dirname = (p) => p.split("/").slice(0, -1).join("/");
+var normalize = (p) => {
+  const out = [];
+  for (const s of String(p).split("/")) {
+    if (!s || s === ".") continue;
+    if (s === "..") out.pop();
+    else out.push(s);
+  }
+  return out.join("/");
+};
+var isVendor = (p) => p === "node_modules" || p.startsWith(NODE_MODULES);
+var safeName = (s) => String(s).replace(/[\\/:*?"<>|]/g, "_");
+
+// src/ide/state.js
+import { unzipSync } from "fflate";
+
+// src/util/bytes.js
+var enc = new TextEncoder();
+var dec = new TextDecoder();
+var b64 = (u8) => {
+  let s = "";
+  for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768));
+  return btoa(s);
+};
+var unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+var isBinary = (text) => text.startsWith(BINARY_PREFIX);
+var toBytes = (text) => isBinary(text) ? unb64(text.slice(BINARY_PREFIX.length)) : enc.encode(text);
+var looksBinary = (u8) => {
+  const n = Math.min(u8.length, 4e3);
+  for (let i = 0; i < n; i++) if (u8[i] === 0) return true;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(u8.subarray(0, n));
+    return false;
+  } catch {
+    return true;
+  }
+};
+var fromBytes = (u8) => looksBinary(u8) ? BINARY_PREFIX + b64(u8) : dec.decode(u8);
+var kb = (n) => `${(n / 1024).toFixed(1)} KB`;
+
+// src/ide/state.js
+async function readSources(record) {
+  const files = /* @__PURE__ */ new Map(), dirs = /* @__PURE__ */ new Set();
+  const f = record[F.source]?.value?.[0];
+  if (f) {
+    const entries = unzipSync(await downloadFile(f.fileKey));
+    for (const [raw, bytes] of Object.entries(entries)) {
+      const p = normalize(raw);
+      if (!p || isVendor(p)) continue;
+      if (raw.endsWith("/")) dirs.add(p);
+      else files.set(p, fromBytes(bytes));
+    }
+    return { files, dirs, from: "zip", name: f.name };
+  }
+  const L = F.legacy;
+  for (const row of record[L?.files]?.value || []) {
+    const raw = row.value[L.path].value || "";
+    const p = normalize(raw);
+    if (!p || isVendor(p)) continue;
+    if (raw.endsWith("/")) dirs.add(p);
+    else files.set(p, row.value[L.content].value || "");
+  }
+  return { files, dirs, from: files.size || dirs.size ? "legacy" : "empty" };
+}
+var toVfs = (t) => typeof t === "string" && isBinary(t) ? toBytes(t) : t;
+var fromVfs = (v) => v instanceof Uint8Array ? fromBytes(v) : v;
+function createState(vfs, ide, from) {
+  const files = {
+    has: (p) => vfs.isFile(p),
+    get: (p) => {
+      const v = vfs.read(p);
+      return v === void 0 ? void 0 : fromVfs(v);
+    },
+    set: (p, t) => {
+      vfs.write(p, toVfs(t));
+      return files;
+    },
+    delete: (p) => vfs.remove(p) > 0,
+    keys: () => vfs.paths()[Symbol.iterator](),
+    *entries() {
+      for (const [p, v] of vfs.walk()) yield [p, fromVfs(v)];
+    },
+    [Symbol.iterator]() {
+      return files.entries();
+    },
+    get size() {
+      return vfs.size;
+    }
+  };
+  const sourcePaths = () => vfs.paths("", (p) => !isVendor(p));
+  return {
+    files,
+    from,
+    sourcePaths,
+    dirty: () => ide.dirty(),
+    // 空のフォルダ(zip には "foo/" として入れる)
+    get dirs() {
+      return new Set(vfs.folders().filter((d) => !isVendor(d) && !vfs.list(d).length));
+    },
+    toZip: async () => vfs.toZip({ filter: (p) => !isVendor(p), level: 9 }),
+    markSaved: () => ide.markSaved()
+  };
+}
+
+// src/ide/actions/save.js
+function setupSave(ctx) {
+  const { state, log, appId, recordId, draftKey } = ctx;
+  let timer;
+  function saveDraft() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      try {
+        if (state.dirty().length) localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), files: state.sourcePaths().map((p) => [p, state.files.get(p)]), dirs: [...state.dirs] }));
+        else localStorage.removeItem(draftKey);
+      } catch {
+      }
+    }, 500);
+  }
+  async function save() {
+    if (ctx.settings.format) await ctx.formatFiles(state.sourcePaths());
+    if (!(F.source in ctx.record)) throw new Error(`添付ファイルのフィールド「${F.source}」がありません(ソースの zip を保存する場所です)`);
+    const zip = await state.toZip();
+    const m = ctx.manifestInfo();
+    const name = `${m ? safeName(m.name) : "plugin"}-src.zip`;
+    const update = { [F.source]: { value: [{ fileKey: await uploadFile(zip, name, "application/zip") }] } };
+    const legacy = F.legacy && ctx.record[F.legacy.files];
+    if (legacy && legacy.value.length) update[F.legacy.files] = { value: [] };
+    await api("/k/v1/record.json", "PUT", { app: appId, id: recordId, record: update });
+    if (state.from === "legacy") {
+      log.ok("ソースをサブテーブルから zip に移しました");
+      state.from = "zip";
+    }
+    state.markSaved();
+    ctx.savedOnce = true;
+    ctx.record = await ctx.loadRecord();
+    ctx.refreshStatus();
+    log.ok(`保存しました: ${name} (${state.sourcePaths().length} ファイル, ${kb(zip.length)}。node_modules は入れません)`);
+    if (ctx.settings.watch && canInstall()) await ctx.buildAndInstall({ skipSave: true });
+  }
+  async function restoreDraft() {
+    try {
+      const draft = JSON.parse(localStorage.getItem(draftKey) || "null");
+      if (!draft || !draft.files) return;
+      const src = state.sourcePaths();
+      const differs = draft.files.length !== src.length || draft.files.some(([p, t]) => state.files.get(p) !== t);
+      if (!differs || !await ctx.confirm("保存していない下書きがあります", `${new Date(draft.at).toLocaleString()} の下書きです。戻しますか?`, { ok: "戻す" })) return;
+      const gone = src.filter((p) => !draft.files.some(([q]) => q === p));
+      ctx.dropFiles(gone);
+      ctx.addFiles(draft.files);
+      for (const d of draft.dirs || []) if (!state.dirs.has(d)) ctx.makeFolder(d);
+      log.ok("下書きを戻しました");
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+  Object.assign(ctx, { save, saveDraft, restoreDraft });
+}
+
+// src/kintone/plugin.js
+async function install(plugin, id, zipName, log) {
+  if (!canInstall()) throw new Error(`${location.hostname} は INSTALL_HOSTS に入っていないので、インストールしません`);
+  let installed;
+  try {
+    installed = (await api("/k/v1/plugins.json", "GET", { ids: [id] })).plugins.some((p) => p.id === id);
+  } catch (e) {
+    throw new Error(apiError(e));
+  }
+  const fileKey = await uploadFile(plugin, zipName, "application/zip");
+  try {
+    const r = await api("/k/v1/plugin.json", installed ? "PUT" : "POST", installed ? { id, fileKey } : { fileKey });
+    log.ok(`プラグインを${installed ? "更新" : "読み込み"}しました (v${r.version})`);
+    return installed ? "更新" : "読み込み";
+  } catch (e) {
+    throw new Error(`プラグインの${installed ? "更新" : "読み込み"}に失敗しました: ${apiError(e)}`);
+  }
+}
+async function deployApp(app) {
+  await api("/k/v1/preview/app/deploy.json", "POST", { apps: [{ app }] });
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 1e3));
+    const st = (await api("/k/v1/preview/app/deploy.json", "GET", { apps: [app] })).apps[0].status;
+    if (st === "SUCCESS") return;
+    if (st !== "PROCESSING") throw new Error(`反映の状態: ${st}`);
+  }
+  throw new Error("反映が終わりませんでした");
+}
+async function addToTestApp(app, id, log) {
+  try {
+    const { plugins } = await api("/k/v1/preview/app/plugins.json", "GET", { app });
+    if (!plugins.some((p) => p.id === id)) {
+      await api("/k/v1/preview/app/plugins.json", "POST", { app, ids: [id] });
+      log.info(`アプリ ${app} にプラグインを追加しました`);
+    }
+    await deployApp(app);
+    log.ok(`テスト用アプリに反映しました  /k/${app}/`);
+  } catch (e) {
+    throw new Error(`テスト用アプリ(${app})への反映に失敗しました: ${apiError(e)}`);
+  }
+}
+
+// src/build/build.js
+import { zipSync } from "fflate";
+import { browserPlugin } from "esbuild-plugin-browser";
+
+// src/npm/registry.js
+function parseInstallArg(arg) {
+  const at = arg.lastIndexOf("@");
+  return at > 0 ? { name: arg.slice(0, at), range: arg.slice(at + 1) } : { name: arg, range: "" };
+}
+function readPackageJson(files) {
+  if (!files.has("package.json")) return { name: "kintone-plugin", private: true, dependencies: {} };
+  try {
+    const j = JSON.parse(files.get("package.json"));
+    j.dependencies ?? (j.dependencies = {});
+    return j;
+  } catch (e) {
+    throw new Error("package.json がJSONとして読めません: " + e.message);
+  }
+}
+async function registryInfo(name, tag = "latest") {
+  const res = await fetch(`${CONFIG.CDN.registry}/${name.replace("/", "%2f")}/${encodeURIComponent(tag)}`);
+  if (res.status === 404) throw new Error(`npm に ${name}${tag !== "latest" ? "@" + tag : ""} が見つかりません`);
+  if (!res.ok) throw new Error(`npm registry: ${res.status}`);
+  return res.json();
+}
+async function resolveRange(name, range) {
+  if (range && /[\^~><=*x| ]/.test(range)) return range;
+  const { version } = await registryInfo(name, range || "latest");
+  return range ? version : `^${version}`;
+}
+var npmUrl = (name, range, sub = "", { shared = false } = {}) => `${CONFIG.CDN.npm}/${name}${range ? "@" + range : ""}${sub}${/\.css$/.test(sub) ? "" : shared ? "?target=es2020" : "?target=es2020&bundle"}`;
+
+// src/npm/vendor.js
+import { httpPlugin, SHARED_RUNTIMES as SHARED_RUNTIMES2 } from "esbuild-plugin-browser";
+
+// src/util/idb.js
+var open = () => new Promise((resolve, reject) => {
+  const r = indexedDB.open("kintone-plugin-ide", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("kv");
+  r.onsuccess = () => resolve(r.result);
+  r.onerror = () => reject(r.error);
+});
+var tx = async (mode, fn) => {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction("kv", mode);
+    const req = fn(t.objectStore("kv"));
+    t.oncomplete = () => {
+      resolve(req && req.result);
+      db.close();
+    };
+    t.onerror = () => {
+      reject(t.error);
+      db.close();
+    };
+  });
+};
+var idbGet = (key) => tx("readonly", (s) => s.get(key)).catch(() => void 0);
+var idbSet = (key, value) => tx("readwrite", (s) => s.put(value, key)).catch(() => {
+});
+
+// src/npm/vendor.js
+var pkgDir = (name) => `${NODE_MODULES}${name}/`;
+var subFile = (name, sub) => `${pkgDir(name)}${sub.slice(1)}${/\.(css|mjs|js)$/.test(sub) ? "" : ".mjs"}`;
+async function exactVersion(name, range) {
+  const res = await fetch(npmUrl(name, range));
+  if (!res.ok) throw new Error(`${name}@${range || "latest"} を取得できません (${res.status})`);
+  const text = await res.text();
+  const m = text.match(new RegExp(`/${name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}@([^/]+)/`));
+  return m ? m[1] : range;
+}
+async function bundle(url, log) {
+  const es = await loadEsbuild();
+  const r = await es.build({
+    entryPoints: [url],
+    bundle: true,
+    write: false,
+    format: "esm",
+    target: "es2020",
+    logLevel: "silent",
+    legalComments: "inline",
+    plugins: [httpPlugin({ log, cache: { get: idbGet, set: idbSet } })]
+  });
+  return r.outputFiles[0].text;
+}
+async function fetchPackage(name, range, log, { force = false } = {}) {
+  const version = await exactVersion(name, range);
+  if (SHARED_RUNTIMES2.test(name)) {
+    return { version, entries: [[`${pkgDir(name)}package.json`, JSON.stringify({ name, version, _range: range, _from: `esm.sh/${name}@${version}`, _note: "ランタイムを共有するパッケージなので、ここには置かずビルド時に esm.sh から読みます" }, null, 2) + "\n"]] };
+  }
+  const key = `npm:${name}@${version}`;
+  let main = force ? void 0 : await idbGet(key);
+  if (main === void 0) {
+    log.info(`${name}@${version} を取得しています...`);
+    main = await bundle(npmUrl(name, version), log);
+    await idbSet(key, main);
+  }
+  return {
+    version,
+    entries: [
+      [`${pkgDir(name)}package.json`, JSON.stringify({ name, version, type: "module", module: "index.mjs", _range: range, _from: `esm.sh/${name}@${version}` }, null, 2) + "\n"],
+      [`${pkgDir(name)}index.mjs`, main]
+    ]
+  };
+}
+async function fetchSubpath(name, version, sub, log) {
+  const key = `npm:${name}@${version}${sub}`;
+  let text = await idbGet(key);
+  if (text === void 0) {
+    log.info(`${name}${sub} を取得しています...`);
+    if (/\.css$/.test(sub)) {
+      const res = await fetch(npmUrl(name, version, sub));
+      if (!res.ok) throw new Error(`${name}${sub} を取得できません (${res.status})`);
+      text = await res.text();
+    } else text = await bundle(npmUrl(name, version, sub), log);
+    await idbSet(key, text);
+  }
+  return [subFile(name, sub), text];
+}
+
+// src/build/build.js
+function sourceList(manifest) {
+  const list = [];
+  for (const [k, t] of [["desktop", "js"], ["desktop", "css"], ["mobile", "js"], ["mobile", "css"], ["config", "js"], ["config", "css"]]) {
+    for (const f of manifest[k] && manifest[k][t] || []) if (!/^https?:\/\//.test(f)) list.push(normalize(f));
+  }
+  if (manifest.config && manifest.config.html) list.push(normalize(manifest.config.html));
+  list.push("manifest.json", normalize(manifest.icon));
+  return [...new Set(list)];
+}
+var entryCandidates = (out) => {
+  const base = out.replace(/^(js|css)\//, "").replace(/\.(js|css)$/, "");
+  return out.endsWith(".css") ? ["css", "scss", "sass", "less"].map((e) => `src/${base}.${e}`) : ["ts", "tsx", "js", "jsx"].map((e) => `src/${base}.${e}`);
+};
+var fmtMsg = (m) => (m.location ? `${m.location.file.replace(/^vfs:/, "")}:${m.location.line}:${m.location.column + 1} ` : "") + m.text;
+async function validateManifest(manifest, outputs, log) {
+  try {
+    const validate = await loadValidator();
+    const r = validate(manifest, {
+      relativePath: (p) => outputs.has(normalize(p)),
+      maxFileSize: (max, p) => !outputs.has(normalize(p)) || outputs.get(normalize(p)).length <= max,
+      fileExists: (p) => outputs.has(normalize(p))
+    });
+    for (const w of r.warnings || []) log.warn(`manifest.json: ${w.message}`);
+    if (!r.valid) {
+      for (const e of r.errors || []) log.error(`manifest.json${e.instancePath || ""}: ${e.message}`);
+      throw new Error("manifest.json の検証に失敗しました");
+    }
+    log.ok("manifest.json の検証: OK");
+  } catch (e) {
+    if (/検証に失敗/.test(e.message)) throw e;
+    log.warn(`manifest.json の検証をスキップしました (${e.message})`);
+  }
+}
+function readManifest(files) {
+  if (!files.has("manifest.json")) throw new Error("manifest.json がありません");
+  let manifest;
+  try {
+    manifest = JSON.parse(files.get("manifest.json"));
+  } catch (e) {
+    throw new Error("manifest.json がJSONとして読めません: " + e.message);
+  }
+  for (const k of ["manifest_version", "version", "type", "name", "icon"]) if (manifest[k] === void 0) throw new Error(`manifest.json に "${k}" がありません`);
+  return manifest;
+}
+async function buildPlugin(files, log, { prod = false, vendor } = {}) {
+  const manifest = readManifest(files);
+  const outputs = /* @__PURE__ */ new Map();
+  const es = await loadEsbuild();
+  const source = { has: (p) => files.has(p), get: (p) => {
+    const t = files.get(p);
+    return t !== void 0 && isBinary(t) ? toBytes(t) : t;
+  } };
+  const resolvePackage = async (name, sub) => {
+    const target = sub ? subFile(name, sub) : `${pkgDir(name)}index.mjs`;
+    if (files.has(target)) return target;
+    return vendor ? vendor(name, sub) : null;
+  };
+  const plugin = () => browserPlugin({
+    files: source,
+    esbuild: es,
+    prod,
+    cdn: CONFIG.CDN.npm,
+    resolvePackage,
+    dependencies: readPackageJson(files).dependencies,
+    transform: { load: loadCompiler },
+    cache: { get: idbGet, set: idbSet },
+    log: { info: log.info, warn: (t) => log.warn(/package\.json にありません/.test(t) ? `${t}。npm install で node_modules に入ります` : t) }
+  });
+  for (const out of sourceList(manifest)) {
+    if (files.has(out) && !isVendor(out)) {
+      outputs.set(out, toBytes(files.get(out)));
+      continue;
+    }
+    const entry = (out.endsWith(".js") || out.endsWith(".css")) && entryCandidates(out).find((p) => files.has(p));
+    if (!entry) throw new Error(`manifest.json の "${out}" がありません${/\.(js|css)$/.test(out) ? `(${entryCandidates(out).join(" / ")} も無し)` : ""}`);
+    const t = performance.now();
+    const r = await es.build({
+      entryPoints: [entry],
+      bundle: true,
+      write: false,
+      outfile: out,
+      format: "iife",
+      target: "es2020",
+      charset: "utf8",
+      logLevel: "silent",
+      minify: prod,
+      sourcemap: prod ? false : "inline",
+      legalComments: prod ? "none" : "inline",
+      define: {
+        "process.env.NODE_ENV": JSON.stringify(prod ? "production" : "development"),
+        __VUE_OPTIONS_API__: "true",
+        __VUE_PROD_DEVTOOLS__: "false",
+        __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false"
+      },
+      plugins: [plugin()]
+    }).catch((e) => e);
+    for (const w of r.warnings || []) log.warn(fmtMsg(w));
+    if (r.errors && r.errors.length) {
+      r.errors.forEach((er) => log.error(fmtMsg(er)));
+      throw new Error(`${entry} のビルドに失敗しました`);
+    }
+    const file = r.outputFiles.find((f) => f.path.endsWith(out.endsWith(".css") ? ".css" : ".js"));
+    outputs.set(out, file.contents);
+    log.ok(`${entry} → ${out} (${kb(file.contents.length)}, ${Math.round(performance.now() - t)} ms${prod ? ", 本番" : ""})`);
+  }
+  await validateManifest(manifest, outputs, log);
+  const entries = {};
+  for (const [k, v] of outputs) entries[k] = v;
+  return { manifest, contentsZip: zipSync(entries, { level: 9 }), outputs };
+}
+
+// src/ide/actions/release.js
+import { generateKey, pack } from "kintone-plugin-web-signer";
+function setupRelease(ctx) {
+  const { state, log, appId, recordId } = ctx;
+  async function buildOnly({ prod = ctx.settings.prod } = {}) {
+    if (ctx.settings.typecheck) {
+      const n = await ctx.typecheck({ quiet: true });
+      if (n) throw new Error(`型エラーが ${n} 件あります(型チェックを OFF にすると無視してビルドできます)`);
+    }
+    log.info(`ビルドを始めます(${prod ? "本番" : "開発"})`);
+    const t = performance.now();
+    const r = await buildPlugin(state.files, log, { prod, vendor: ctx.vendorSubpath });
+    log.ok(`ビルドしました (${Math.round(performance.now() - t)} ms)`);
+    return r;
+  }
+  async function getKey() {
+    ctx.record = await ctx.loadRecord();
+    const f = ctx.record[F.key].value[0];
+    if (f) return { ppk: dec.decode(await downloadFile(f.fileKey)), isNew: false };
+    log.info("秘密鍵が無いので、新しく作ります");
+    return { ppk: await generateKey(), isNew: true };
+  }
+  async function buildAndPack({ skipSave = false, prod } = {}) {
+    if (!skipSave && state.dirty().length) await ctx.save();
+    const { manifest, contentsZip } = await buildOnly({ prod });
+    const { ppk, isNew } = await getKey();
+    const { plugin, id } = await pack(contentsZip, ppk);
+    const zipName = `${safeName(manifest.name.ja || manifest.name.en)}-${manifest.version}.zip`;
+    const update = { [F.zip]: { value: [{ fileKey: await uploadFile(plugin, zipName, "application/zip") }] }, [F.id]: { value: id } };
+    if (isNew) update[F.key] = { value: [{ fileKey: await uploadFile(enc.encode(ppk), `${id}.ppk`) }] };
+    await api("/k/v1/record.json", "PUT", { app: appId, id: recordId, record: update });
+    ctx.record = await ctx.loadRecord();
+    ctx.updateStatus();
+    log.ok(`パッケージしました: ${zipName} (${kb(plugin.length)}, ${id})`);
+    return { plugin, id, zipName, manifest };
+  }
+  async function buildAndInstall(opts = {}) {
+    const t = performance.now();
+    const { plugin, id, zipName, manifest } = await buildAndPack(opts);
+    const mode = await install(plugin, id, zipName, log);
+    const testApp = ctx.testApp();
+    if (testApp) await addToTestApp(testApp, id, log);
+    try {
+      await api("/k/v1/record/comment.json", "POST", { app: appId, record: recordId, comment: { text: `v${manifest.version} を${mode}しました${testApp ? `(テスト用アプリ #${testApp} に反映)` : ""}
+${location.hostname} / ${id}` } });
+    } catch (e) {
+      log.warn(`コメントに履歴を残せませんでした: ${apiError(e)}`);
+    }
+    log.ok(`完了 (${((performance.now() - t) / 1e3).toFixed(1)} 秒)${testApp ? `  /k/${testApp}/` : ""}`);
+  }
+  Object.assign(ctx, { buildOnly, buildAndPack, buildAndInstall });
+}
+
+// src/ide/actions/zip.js
+import { zipSync as zipSync2, unzipSync as unzipSync2 } from "fflate";
+import { unpack } from "kintone-plugin-web-signer";
+function setupZip(ctx) {
+  const { state, log } = ctx;
+  async function importZipBytes(bytes, name) {
+    const unpacked = await unpack(bytes).catch(() => null);
+    let entries;
+    if (unpacked) {
+      log.info(`${name} はプラグインです(署名 ${unpacked.verified ? "OK" : "NG"}, ID ${unpacked.id})。中身を取り込みます`);
+      entries = unpacked.contents;
+    } else entries = unzipSync2(bytes);
+    const paths = Object.keys(entries).filter((p) => !p.endsWith("/") && !p.startsWith("__MACOSX/") && !/(^|\/)\.DS_Store$/.test(p) && !/\.ppk$/.test(p));
+    const mf = paths.filter((p) => /(^|\/)manifest\.json$/.test(p) && !p.includes("node_modules/")).sort((a, b) => a.length - b.length)[0];
+    const root2 = mf ? mf.slice(0, -"manifest.json".length) : "";
+    const list = paths.filter((p) => p.startsWith(root2)).map((p) => [normalize(p.slice(root2.length)), entries[p]]).filter(([p]) => !isVendor(p)).map(([p, b]) => [p, fromBytes(b)]);
+    if (!list.length) throw new Error("取り込めるファイルがありませんでした");
+    if (state.sourcePaths().length && !await ctx.confirm(`${list.length} 個のファイルを取り込みます`, "同じパスのファイルは上書きされます", { ok: "取り込む" })) return;
+    ctx.addFiles(list);
+    ctx.preloadModels();
+    log.ok(`${list.length} 個のファイルを取り込みました(保存すると残ります。node_modules は npm install で入れ直します)`);
+    if (entries.PUBKEY) log.warn("秘密鍵はプラグインの zip には入っていません。同じIDのまま更新するには、元の .ppk を秘密鍵のフィールドに添付してください");
+    if (list.some(([p]) => p === "package.json")) await ctx.npmRestore();
+  }
+  async function importZip() {
+    const file = await pickFile(".zip");
+    if (file) await importZipBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+  }
+  async function exportZip() {
+    const entries = {};
+    for (const p of state.sourcePaths()) entries[p] = toBytes(state.files.get(p));
+    const m = ctx.manifestInfo();
+    const name = `${m ? safeName(m.name) : "plugin"}-${m ? m.version : "0"}-src.zip`;
+    downloadBlob(zipSync2(entries, { level: 9 }), name);
+    log.ok(`ソースを書き出しました: ${name}(node_modules は入れていません)`);
+  }
+  const root = ctx.ide.root;
+  root.addEventListener("dragover", (e) => {
+    if (!e.target.closest(".wik-tree") && [...e.dataTransfer?.items || []].some((i) => i.kind === "file")) e.preventDefault();
+  });
+  root.addEventListener("drop", (e) => {
+    if (e.target.closest(".wik-tree")) return;
+    const f = e.dataTransfer?.files?.[0];
+    if (!f) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ctx.run(async () => {
+      if (/\.zip$/i.test(f.name)) await importZipBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+      else await ctx.uploadFiles(ctx.current && !isVendor(ctx.current) ? dirname(ctx.current) : "", [...e.dataTransfer.files]);
+    });
+  }, true);
+  Object.assign(ctx, { importZip, exportZip });
+}
+
+// src/ide/actions/npm.js
+function setupNpm(ctx) {
+  const { state, log } = ctx;
+  const { files } = state;
+  const writeJson = (path, obj) => ctx.addFiles([[path, JSON.stringify(obj, null, 2) + "\n"]]);
+  const vendored = (name) => {
+    try {
+      return JSON.parse(files.get(`${pkgDir(name)}package.json`));
+    } catch {
+      return null;
+    }
+  };
+  const installedNames = () => [...new Set([...files.keys()].filter((p) => p.startsWith(NODE_MODULES) && p.endsWith("/package.json")).map((p) => p.slice(NODE_MODULES.length, -"/package.json".length)).filter((n) => !n.includes("/") || n.startsWith("@") && n.split("/").length === 2))];
+  const filesOf = (name) => [...files.keys()].filter((p) => p.startsWith(pkgDir(name)));
+  async function put(name, range, opts) {
+    const { version, entries } = await fetchPackage(name, range, log, opts);
+    const old = vendored(name);
+    if (old && old.version !== version) ctx.dropFiles(filesOf(name));
+    ctx.addFiles(entries, { collapseNew: true });
+    const size = entries.reduce((s, [, t]) => s + t.length, 0);
+    log.ok(`+ ${name}@${version}  → ${pkgDir(name)} (${kb(size)})`);
+    return version;
+  }
+  async function npmRestore({ force = false, quiet = false } = {}) {
+    const deps = readPackageJson(files).dependencies;
+    const names = Object.keys(deps);
+    for (const n of installedNames()) if (!deps[n]) {
+      ctx.dropFiles(filesOf(n));
+      log.info(`- ${n}(package.json に無いので外しました)`);
+    }
+    let fetched = 0;
+    for (const n of names) {
+      const v = vendored(n);
+      if (!force && v && v._range === deps[n]) continue;
+      await put(n, deps[n], { force });
+      fetched++;
+    }
+    if (!quiet || fetched) log.ok(names.length ? `node_modules: ${names.length} パッケージ${fetched ? `(${fetched} 個を取得)` : "(そろっています)"}` : "dependencies は空です");
+  }
+  async function npmInstall(args, flags = []) {
+    if (!args.length) return npmRestore({ force: flags.includes("--force") });
+    const pkg = readPackageJson(files);
+    for (const a of args) {
+      const { name, range } = parseInstallArg(a);
+      const r = await resolveRange(name, range);
+      await put(name, r);
+      pkg.dependencies[name] = r;
+    }
+    pkg.dependencies = Object.fromEntries(Object.entries(pkg.dependencies).sort(([a], [b]) => a.localeCompare(b)));
+    writeJson("package.json", pkg);
+    log.info("package.json を更新しました(保存すると残ります)");
+  }
+  function npmUninstall(args) {
+    const pkg = readPackageJson(files);
+    for (const n of args) {
+      const had = !!pkg.dependencies[n] || filesOf(n).length;
+      delete pkg.dependencies[n];
+      ctx.dropFiles(filesOf(n));
+      had ? log.ok(`- ${n}`) : log.warn(`${n} は入っていません`);
+    }
+    writeJson("package.json", pkg);
+  }
+  function npmLs() {
+    const d = readPackageJson(files).dependencies;
+    if (!Object.keys(d).length) return log.info("(なし)");
+    for (const [n, r] of Object.entries(d)) {
+      const v = vendored(n);
+      log.plain(`${n}@${r}  ${v ? `\x1B[32m${v.version}\x1B[0m` : "\x1B[31m未取得(npm install)\x1B[0m"}`);
+    }
+  }
+  async function npmOutdated() {
+    const d = readPackageJson(files).dependencies;
+    if (!Object.keys(d).length) {
+      log.info("dependencies は空です");
+      return;
+    }
+    for (const [n, r] of Object.entries(d)) {
+      const { version } = await registryInfo(n);
+      const cur = vendored(n)?.version || r;
+      (cur === version ? log.info : log.warn)(`${n}: ${cur} → 最新 ${version}`);
+    }
+  }
+  async function npmView(name) {
+    if (!name) {
+      log.warn("npm view <pkg>");
+      return;
+    }
+    const info = await registryInfo(name);
+    log.plain(`\x1B[1m${info.name}@${info.version}\x1B[0m ${info.description || ""}`);
+    if (info.homepage) log.plain(info.homepage);
+    log.plain(`license: ${info.license || "-"}  deps: ${Object.keys(info.dependencies || {}).length}`);
+  }
+  async function vendorSubpath(name, sub) {
+    const deps = readPackageJson(files).dependencies;
+    let v = vendored(name);
+    if (!v || v._range !== deps[name]) {
+      await put(name, deps[name]);
+      v = vendored(name);
+    }
+    if (!sub) return `${pkgDir(name)}index.mjs`;
+    const [path, text] = await fetchSubpath(name, v.version, sub, log);
+    ctx.addFiles([[path, text]], { collapseNew: true });
+    log.ok(`+ ${name}${sub} → ${path}`);
+    return path;
+  }
+  Object.assign(ctx, { npmInstall, npmUninstall, npmRestore, npmLs, npmOutdated, npmView, vendorSubpath });
+}
+
+// src/ide/actions/misc.js
+function setupMisc(ctx) {
+  const { state, log, appId, recordId } = ctx;
+  const { files } = state;
+  const writeJson = (path, obj) => ctx.addFiles([[path, JSON.stringify(obj, null, 2) + "\n"]]);
+  function bumpVersion(kind) {
+    let manifest;
+    try {
+      manifest = JSON.parse(files.get("manifest.json"));
+    } catch {
+      throw new Error("manifest.json が読めません");
+    }
+    const [a, b, c] = String(manifest.version).split(".").map((x) => parseInt(x, 10) || 0);
+    const next = /^\d+(\.\d+){0,2}$/.test(kind) ? kind : kind === "major" ? `${a + 1}.0.0` : kind === "minor" ? `${a}.${b + 1}.0` : `${a}.${b}.${c + 1}`;
+    manifest.version = /^\d+$/.test(String(manifest.version)) && !/\./.test(next) ? Number(next) : next;
+    writeJson("manifest.json", manifest);
+    if (files.has("package.json")) {
+      const pkg = readPackageJson(files);
+      pkg.version = String(next);
+      writeJson("package.json", pkg);
+    }
+    log.ok(`バージョン: ${a}.${b}.${c} → ${next}`);
+  }
+  const pluginId = () => ctx.record[F.id] && ctx.record[F.id].value;
+  async function pluginList() {
+    const { plugins } = await api("/k/v1/plugins.json", "GET", { limit: 100 });
+    if (!plugins.length) {
+      log.info("インストール済みのプラグインはありません");
+      return;
+    }
+    for (const p of plugins) log.plain(`${p.id === pluginId() ? "\x1B[32m*" : " "} ${p.id}  v${p.version}  ${p.name}\x1B[0m`);
+  }
+  async function pluginApps() {
+    const id = pluginId();
+    if (!id) {
+      log.warn("まだパッケージしていません");
+      return;
+    }
+    const { apps } = await api("/k/v1/plugin/apps.json", "GET", { id, limit: 100 });
+    if (!apps.length) log.info("このプラグインを追加しているアプリはありません");
+    for (const a of apps) log.plain(`#${a.id}  ${a.name}  /k/${a.id}/`);
+  }
+  async function pluginUninstall() {
+    const id = pluginId();
+    if (!id) {
+      log.warn("まだパッケージしていません");
+      return;
+    }
+    if (!await ctx.confirm("プラグインをアンインストールします", `${location.hostname} から ${id} を外します。追加しているアプリからも外れます`, { ok: "アンインストール", danger: true })) return;
+    await api("/k/v1/plugin.json", "DELETE", { id });
+    log.ok("アンインストールしました");
+  }
+  async function setTestApp(n) {
+    const app = Number(n);
+    if (!app) throw new Error("testapp <アプリID>");
+    await api("/k/v1/record.json", "PUT", { app: appId, id: recordId, record: { [F.testApp]: { value: String(app) } } });
+    ctx.record = await ctx.loadRecord();
+    ctx.updateStatus();
+    log.ok(`テスト用アプリを #${app} にしました  /k/${app}/`);
+  }
+  async function history2() {
+    const { comments } = await api("/k/v1/record/comments.json", "GET", { app: appId, record: recordId, order: "desc", limit: 10 });
+    if (!comments.length) log.info("履歴はまだありません");
+    for (const c of comments) log.plain(`${new Date(c.createdAt).toLocaleString()}  ${c.text.split("\n")[0]}`);
+  }
+  Object.assign(ctx, { bumpVersion, pluginList, pluginApps, pluginUninstall, setTestApp, history: history2 });
+}
+
+// src/ide/sample.js
+var ICON = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGMwnvmfJMQwqmFUw/DVAAA4MssQTFf6UAAAAABJRU5ErkJggg==";
+var SAMPLE = {
+  "manifest.json": JSON.stringify({
+    manifest_version: 1,
+    version: "0.1.0",
+    type: "APP",
+    name: { ja: "サンプルプラグイン", en: "Sample plugin" },
+    description: { ja: "kintone Plugin IDE で作ったサンプル", en: "Made with kintone Plugin IDE" },
+    homepage_url: { ja: "https://cybozu.dev/ja/kintone/", en: "https://kintone.dev/en/" },
+    icon: "image/icon.png",
+    desktop: { js: ["js/desktop.js"], css: ["css/desktop.css"] },
+    config: { html: "html/config.html", js: ["js/config.js"], css: [], required_params: ["message"] }
+  }, null, 2) + "\n",
+  "package.json": JSON.stringify({ name: "sample-plugin", version: "0.1.0", private: true, dependencies: { dayjs: "^1.11.0" } }, null, 2) + "\n",
+  "src/desktop.ts": [
+    "import dayjs from 'dayjs';",
+    "import { banner } from './lib/banner';",
+    "",
+    "// kintone.$PLUGIN_ID は読み込まれた瞬間にしか取れないので、最初に受け取っておく",
+    "const PLUGIN_ID = kintone.$PLUGIN_ID;",
+    "",
+    "kintone.events.on('app.record.index.show', (event) => {",
+    "  const { message = 'こんにちは' } = kintone.plugin.app.getConfig(PLUGIN_ID);",
+    "  const space = kintone.app.getHeaderMenuSpaceElement();",
+    "  if (space && !space.querySelector('.sample-banner')) {",
+    "    space.append(banner(`${message}。いまは ${dayjs().format('YYYY/MM/DD HH:mm')} です`));",
+    "  }",
+    "  return event;",
+    "});",
+    ""
+  ].join("\n"),
+  "src/lib/banner.ts": [
+    "export function banner(text: string): HTMLElement {",
+    "  const el = document.createElement('span');",
+    "  el.className = 'sample-banner';",
+    "  el.textContent = text;",
+    "  return el;",
+    "}",
+    ""
+  ].join("\n"),
+  "src/desktop.css": ".sample-banner {\n  padding: 4px 10px;\n  border-radius: 6px;\n  background: #2b6cb0;\n  color: #fff;\n  font-weight: 600;\n}\n",
+  "src/config.ts": [
+    "const PLUGIN_ID = kintone.$PLUGIN_ID;",
+    "",
+    "const form = document.querySelector<HTMLFormElement>('#sample-config')!;",
+    "const input = form.querySelector<HTMLInputElement>('input[name=message]')!;",
+    "input.value = kintone.plugin.app.getConfig(PLUGIN_ID).message ?? 'こんにちは';",
+    "",
+    "form.addEventListener('submit', (e) => {",
+    "  e.preventDefault();",
+    "  kintone.plugin.app.setConfig({ message: input.value });",
+    "});",
+    "document.querySelector('#sample-cancel')!.addEventListener('click', () => history.back());",
+    ""
+  ].join("\n"),
+  "html/config.html": [
+    '<form id="sample-config">',
+    '  <label>あいさつの言葉 <input name="message" class="kintoneplugin-input-text"></label>',
+    "  <p>",
+    '    <button type="submit" class="kintoneplugin-button-dialog-ok">保存</button>',
+    '    <button type="button" id="sample-cancel" class="kintoneplugin-button-dialog-cancel">キャンセル</button>',
+    "  </p>",
+    "</form>",
+    ""
+  ].join("\n"),
+  // kintone の型は @kintone/dts-gen を URL のまま読む(エディタの補完・型チェック用。ビルドには関係しない)
+  "image/icon.png": BINARY_PREFIX + ICON
+};
+var manifestFor = (ja, en) => SAMPLE["manifest.json"].replace("サンプルプラグイン", ja).replace("Sample plugin", en);
+var pkgFor = (name, deps) => JSON.stringify({ name, version: "0.1.0", private: true, dependencies: deps }, null, 2) + "\n";
+var common = {
+  "src/config.ts": SAMPLE["src/config.ts"],
+  "html/config.html": SAMPLE["html/config.html"],
+  "image/icon.png": SAMPLE["image/icon.png"]
+};
+var mountTs = (importLine, mountLine) => [
+  importLine,
+  "",
+  "const PLUGIN_ID = kintone.$PLUGIN_ID;",
+  "",
+  "kintone.events.on('app.record.index.show', (event) => {",
+  "  const space = kintone.app.getHeaderMenuSpaceElement();",
+  "  if (space && !space.querySelector('.sample-root')) {",
+  "    const target = document.createElement('span');",
+  "    target.className = 'sample-root';",
+  "    space.append(target);",
+  "    const { message = 'こんにちは' } = kintone.plugin.app.getConfig(PLUGIN_ID);",
+  `    ${mountLine}`,
+  "  }",
+  "  return event;",
+  "});",
+  ""
+].join("\n");
+var SCSS = [
+  "// css/desktop.css は src/desktop.scss から作られる(.css / .scss / .sass / .less のどれでもいい)",
+  "$accent: #2b6cb0;",
+  "",
+  ".sample-root {",
+  "  display: inline-flex;",
+  "  margin-left: 8px;",
+  "  button { border-color: $accent; }",
+  "}",
+  ""
+].join("\n");
+var SAMPLES = {
+  ts: SAMPLE,
+  svelte: {
+    "manifest.json": manifestFor("Svelte サンプル", "Svelte sample"),
+    "package.json": pkgFor("svelte-sample", { svelte: "^5.0.0" }),
+    "src/desktop.ts": mountTs("import { mount } from 'svelte';\nimport App from './App.svelte';", "mount(App, { target, props: { message } });"),
+    "src/App.svelte": [
+      '<script lang="ts">',
+      "  import { clicks } from './clicks.svelte';",
+      "",
+      "  let { message }: { message: string } = $props();",
+      "  let count = $state(0);",
+      "  let doubled = $derived(count * 2);",
+      "<\/script>",
+      "",
+      "<button onclick={() => { count++; clicks.total++; }}>",
+      "  {message} ・ {count} 回(×2 = {doubled}、全体 {clicks.total})",
+      "</button>",
+      "",
+      "<style>",
+      "  /* このコンポーネントの中だけに効く */",
+      "  button { padding: 4px 12px; border-radius: 6px; background: #ff3e00; color: #fff; border: 2px solid; font-weight: 600; cursor: pointer; }",
+      "</style>",
+      ""
+    ].join("\n"),
+    "src/clicks.svelte.ts": "// .svelte.ts ではルーン($state など)がコンポーネントの外でも使える\nexport const clicks = $state({ total: 0 });\n",
+    "src/desktop.scss": SCSS,
+    ...common
+  },
+  vue: {
+    "manifest.json": manifestFor("Vue サンプル", "Vue sample"),
+    "package.json": pkgFor("vue-sample", { vue: "^3.5.0" }),
+    "src/desktop.ts": mountTs("import { createApp } from 'vue';\nimport App from './App.vue';", "createApp(App, { message }).mount(target);"),
+    "src/App.vue": [
+      '<script setup lang="ts">',
+      "import { computed, ref } from 'vue';",
+      "",
+      "const props = defineProps<{ message: string }>();",
+      "const count = ref(0);",
+      "const doubled = computed(() => count.value * 2);",
+      "<\/script>",
+      "",
+      "<template>",
+      '  <button @click="count++">{{ props.message }} ・ {{ count }} 回(×2 = {{ doubled }})</button>',
+      "</template>",
+      "",
+      '<style scoped lang="scss">',
+      "$green: #42b883;",
+      "button { padding: 4px 12px; border-radius: 6px; background: $green; color: #fff; border: 2px solid; font-weight: 600; cursor: pointer; }",
+      "</style>",
+      ""
+    ].join("\n"),
+    "src/desktop.scss": SCSS,
+    ...common
+  }
+};
+
+// src/ide/commands.js
+function commandsFor(ctx) {
+  const { log, settings } = ctx;
+  return {
+    npm: {
+      usage: "npm <install|uninstall|ls|outdated|view> …",
+      help: "node_modules に入れて package.json に固定。引数なしの install で package.json の通りにそろえる",
+      run: ([sub, ...rest], { flags }) => {
+        if (["install", "i", "add", "ci"].includes(sub)) return ctx.npmInstall(sub === "ci" ? [] : rest, sub === "ci" ? ["--force"] : flags);
+        if (["uninstall", "remove", "rm", "un"].includes(sub)) return ctx.npmUninstall(rest);
+        if (["ls", "list"].includes(sub)) return ctx.npmLs();
+        if (sub === "outdated") return ctx.npmOutdated();
+        if (["view", "info", "show"].includes(sub)) return ctx.npmView(rest[0]);
+        return log.error(`npm ${sub || ""} には対応していません(install / ci / uninstall / ls / outdated / view)`);
+      }
+    },
+    build: { usage: "build [--prod]", help: "ビルドだけ(Ctrl/Cmd+B)", run: (_, { flags }) => ctx.buildOnly({ prod: flags.includes("--prod") || settings.prod }) },
+    pack: { help: "ビルドしてパッケージ(レコードに保存)", run: () => ctx.buildAndPack() },
+    install: { help: "保存 → ビルド → パッケージ → インストール → 反映(Ctrl/Cmd+Enter)", run: () => ctx.buildAndInstall() },
+    download: { help: "プラグインの zip をダウンロード", run: async () => {
+      const r = await ctx.buildAndPack();
+      downloadBlob(r.plugin, r.zipName);
+    } },
+    check: { help: "型チェック", run: () => ctx.typecheck() },
+    version: { usage: "version <patch|minor|major|x.y.z>", help: "manifest.json と package.json のバージョンを上げる", run: ([k]) => ctx.bumpVersion(k || "patch") },
+    upload: { exclusive: false, usage: "upload [dir]", help: "画像などのファイルをアップロード", run: ([d]) => ctx.pickAndUpload(d ? normalize(d) : "") },
+    sample: {
+      usage: `sample <${Object.keys(SAMPLES).join("|")}>`,
+      help: "サンプルに入れ替える",
+      run: async ([name]) => {
+        const files = SAMPLES[name];
+        if (!files) return log.error(`sample ${Object.keys(SAMPLES).join(" | ")}`);
+        const cur = ctx.state.sourcePaths();
+        if (cur.length && !await ctx.confirm(`${name} のサンプルに入れ替えます`, `今のファイル(${cur.length} 個)は消えます。保存するまでレコードは変わりません`, { ok: "入れ替える", danger: true })) return;
+        ctx.dropFiles(cur);
+        ctx.addFiles(Object.entries(files));
+        ctx.openFile("src/desktop.ts");
+        log.ok(`${name} のサンプルを入れました`);
+        return ctx.npmRestore();
+      }
+    },
+    import: { help: "zip を取り込む(プラグインの zip も可)", run: () => ctx.importZip() },
+    export: { help: "ソースを zip で書き出す", run: () => ctx.exportZip() },
+    testapp: { usage: "testapp <id>", help: "テスト用アプリを設定", run: ([id]) => ctx.setTestApp(id) },
+    app: { exclusive: false, help: "テスト用アプリを開く", run: () => {
+      const a = ctx.testApp();
+      return a ? window.open(`/k/${a}/`, "_blank") : log.warn("テスト用アプリが未設定です(testapp <id>)");
+    } },
+    plugin: {
+      usage: "plugin <ls|apps|rm>",
+      help: "インストール済み一覧 / 追加しているアプリ / アンインストール",
+      run: ([sub]) => {
+        if (["ls", "list"].includes(sub)) return ctx.pluginList();
+        if (sub === "apps") return ctx.pluginApps();
+        if (["rm", "uninstall"].includes(sub)) return ctx.pluginUninstall();
+        return log.error("plugin ls / plugin apps / plugin rm");
+      }
+    },
+    history: { help: "インストールの履歴(レコードのコメント)", run: () => ctx.history() },
+    set: {
+      exclusive: false,
+      usage: "set <prod|typecheck|format|watch> <on|off>",
+      help: "設定を切り替える(下のバーでも切り替えられる)",
+      run: ([k, v]) => {
+        if (!(k in settings)) return log.error(`設定は ${Object.keys(settings).join(" / ")} です`);
+        settings[k] = v !== "off";
+        saveSettings(settings);
+        ctx.updateStatus();
+        return log.ok(`${k}: ${settings[k] ? "ON" : "OFF"}`);
+      }
+    },
+    save: { help: "保存(Ctrl/Cmd+S)", run: () => ctx.save() }
+  };
+}
+
+// src/ide/index.js
+var opened = null;
+function openIDE() {
+  opened ?? (opened = start().catch((e) => {
+    opened = null;
+    throw e;
+  }));
+  return opened;
+}
+async function start() {
+  const appId = kintone.app.getId();
+  const recordId = kintone.app.record.getId();
+  const { createIDE, VFS } = await loadKit();
+  const ctx = {
+    appId,
+    recordId,
+    draftKey: `kintone-plugin-ide:draft:${location.host}:${appId}:${recordId}`,
+    settings: loadSettings(),
+    savedOnce: false,
+    log: Object.fromEntries(["info", "ok", "warn", "error", "plain"].map((k) => [k, (t) => console.log(`[IDE ${k}]`, t)]))
+  };
+  ctx.loadRecord = async () => (await api("/k/v1/record.json", "GET", { app: appId, id: recordId })).record;
+  ctx.record = await ctx.loadRecord();
+  const sources = await readSources(ctx.record);
+  const vfs = new VFS();
+  vfs.batch(() => {
+    for (const d of sources.dirs) vfs.mkdir(d);
+    for (const [p, t] of sources.files) vfs.write(p, toVfs(t));
+  });
+  ctx.testApp = () => Number(ctx.record[F.testApp] && ctx.record[F.testApp].value) || 0;
+  ctx.pluginIdValue = () => ctx.record[F.id] && ctx.record[F.id].value;
+  ctx.manifestInfo = () => {
+    try {
+      const m = JSON.parse(vfs.readText("manifest.json"));
+      return { name: m.name.ja || m.name.en, version: m.version };
+    } catch {
+      return null;
+    }
+  };
+  const { settings } = ctx;
+  const toggle = (key, label) => {
+    const b = document.createElement("button");
+    b.textContent = `${label}: ${settings[key] ? "ON" : "OFF"}`;
+    b.title = `クリックで切り替え(set ${key} on/off)`;
+    b.onclick = () => {
+      settings[key] = !settings[key];
+      saveSettings(settings);
+      ctx.updateStatus();
+    };
+    return b;
+  };
+  const vendorPkg = (path) => {
+    const rest = path.slice(NODE_MODULES.length).split("/");
+    return rest[0] && (rest[0].startsWith("@") ? rest.slice(0, 2).join("/") : rest[0]);
+  };
+  const ide = await createIDE({
+    vfs,
+    locale: "ja",
+    // 前の版(サブテーブル)から移すときは「全部未保存」にして、保存で zip に移す
+    saved: sources.from === "legacy" ? [] : void 0,
+    isVendor,
+    title: () => {
+      const m = ctx.manifestInfo();
+      return `${m ? `${m.name} v${m.version}` : "(manifest.json なし)"}  ・  レコード ${recordId}`;
+    },
+    typescript: {
+      // kintone の型(@kintone/dts-gen)
+      extraLibs: [{ url: CONFIG.CDN.kintoneDts, path: "node_modules/@types/kintone/index.d.ts" }]
+    },
+    actions: [
+      { id: "save", label: "保存", keys: "Mod+S", run: () => ctx.save() },
+      { id: "build", label: "ビルド", keys: "Mod+B", run: () => ctx.buildOnly() },
+      { id: "download", label: "ダウンロード", title: "プラグインの zip をダウンロード", run: async () => {
+        const r = await ctx.buildAndPack();
+        downloadBlob(r.plugin, r.zipName);
+      } },
+      ...canInstall() ? [{ id: "install", label: "インストール", keys: "Mod+Enter", primary: true, title: "保存 → ビルド → パッケージ → インストール → テスト用アプリに反映", run: () => ctx.buildAndInstall() }] : [],
+      { id: "close", label: "閉じる", exclusive: false, run: () => ide.close() }
+    ],
+    status: () => {
+      const testApp = ctx.testApp();
+      const pid = ctx.pluginIdValue();
+      const b = (t) => {
+        const e = document.createElement("b");
+        e.textContent = t;
+        return e;
+      };
+      const span = (...c) => {
+        const e = document.createElement("span");
+        e.append(...c);
+        return e;
+      };
+      return [
+        toggle("prod", "本番ビルド"),
+        toggle("typecheck", "型チェック"),
+        toggle("format", "保存時に整形"),
+        toggle("watch", "保存でインストール"),
+        span("テスト用アプリ: ", b(testApp ? `#${testApp}` : "未設定")),
+        span("ID: ", b(pid ? pid.slice(0, 8) + "…" : "未作成"))
+      ];
+    },
+    contextMenu: ({ path, readonly }) => {
+      if (readonly && path.startsWith(NODE_MODULES)) {
+        const pkg = vendorPkg(path);
+        return pkg ? [{ label: `npm uninstall ${pkg}`, run: () => ide.run(() => ctx.npmUninstall([pkg])) }] : [];
+      }
+      return [];
+    },
+    commands: commandsFor(ctx),
+    onChange: () => ctx.saveDraft?.(),
+    beforeClose: async () => !ide.dirty().length || ide.ui.confirm("保存していない変更があります", "閉じても、下書きはこのブラウザに残ります", { ok: "閉じる" }),
+    onClose: () => {
+      window.removeEventListener("beforeunload", guard);
+      opened = null;
+      delete window.__kintonePluginIDE;
+      const clean = location.href.replace(/([?&#])ide=1(&|$)/, (_, a, b) => b ? a : "").replace(/[?&#]$/, "");
+      if (clean !== location.href) history.replaceState(history.state, "", clean);
+      if (ctx.savedOnce) location.reload();
+    }
+  });
+  const guard = (e) => {
+    if (ide.dirty().length) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  };
+  window.addEventListener("beforeunload", guard);
+  ctx.state = createState(vfs, ide, sources.from);
+  Object.assign(ctx, {
+    ide,
+    log: ide.log,
+    run: ide.run,
+    confirm: (title, message, opts) => ide.ui.confirm(title, message, opts),
+    ask: (o) => ide.ui.dialog(o),
+    updateStatus: () => ide.refresh(),
+    refreshStatus: () => ide.refresh(),
+    openFile: (p, line, column) => ide.open(p, { line, column }),
+    get current() {
+      return ide.current;
+    },
+    addFiles: (entries) => vfs.batch(() => {
+      for (const [p, t] of entries) vfs.write(p, toVfs(t));
+    }),
+    dropFiles: (paths) => vfs.batch(() => {
+      for (const p of paths) vfs.remove(p);
+      for (const p of paths) for (let d = dirname(p); d && isVendor(d); d = dirname(d)) if (vfs.isDir(d) && !vfs.list(d).length) vfs.remove(d);
+    }),
+    makeFolder: (p) => vfs.mkdir(p),
+    preloadModels: () => ide.editors.preload(),
+    typecheck: (o) => ide.typecheck(o),
+    formatFiles: async (paths) => {
+      const n = await ide.format(paths);
+      ide.log.ok(`整形しました(${n} ファイルを変更)`);
+    },
+    uploadFiles: (dir, list) => ide.upload(dir, list),
+    pickAndUpload: (dir) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.multiple = true;
+      input.onchange = () => ide.run(() => ide.upload(dir, [...input.files]));
+      input.click();
+    },
+    showDiff: (p) => ide.editors.open(p, { kind: "diff" })
+  });
+  setupSave(ctx);
+  setupRelease(ctx);
+  setupZip(ctx);
+  setupNpm(ctx);
+  setupMisc(ctx);
+  const { log } = ide;
+  if (!ctx.state.sourcePaths().length) {
+    log.info("ファイルがありません。サンプル(TypeScript + npm + 設定画面)を入れました。保存すると残ります");
+    ctx.addFiles(Object.entries(SAMPLE));
+  }
+  if (sources.from === "legacy") log.warn("ソースは前の形式(サブテーブル)です。保存すると zip のフィールドに移ります");
+  await ctx.restoreDraft();
+  ide.editors.preload();
+  const first = ["src/desktop.ts", "src/desktop.js", "manifest.json"].find((p) => vfs.isFile(p)) || ctx.state.sourcePaths()[0];
+  if (first) ide.open(first);
+  log.ok("準備ができました。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter インストール / Ctrl/Cmd+P ファイルへ移動");
+  if (!canInstall()) log.warn(`${location.hostname} は INSTALL_HOSTS に無いので、インストールはできません(パッケージとダウンロードはできます)`);
+  ide.run(() => ctx.npmRestore({ quiet: true }));
+  window.__kintonePluginIDE = ctx;
+  return ctx;
+}
+
+// src/index.js
+import { generateKey as generateKey2, pack as pack2, packFiles, unpack as unpack2, idFromSpki, publicKeyFromPpk } from "kintone-plugin-web-signer";
+import { browserPlugin as browserPlugin2 } from "esbuild-plugin-browser";
+var open2 = () => openIDE().catch((e) => {
+  console.error(e);
+  alert("IDEを開けませんでした\n" + e.message);
+});
+function attach() {
+  const space = kintone.app.record.getHeaderMenuSpaceElement();
+  if (space && !space.querySelector(".kpi-open")) {
+    const b = el("button", { className: "kpi-open kintoneplugin-button-normal", textContent: "IDEで開く" });
+    b.onclick = open2;
+    space.append(b);
+  }
+  if (/[?&#]ide=1\b/.test(location.href) && !document.querySelector(".wik-root")) setTimeout(open2, 0);
+}
+var registered = false;
+function setup(options = {}) {
+  configure(options);
+  window.__openKintonePluginIDE = openIDE;
+  if (!registered) {
+    registered = true;
+    kintone.events.on("app.record.detail.show", (event) => {
+      attach();
+      return event;
+    });
+  }
+  try {
+    if (kintone.app.record.getId()) attach();
+  } catch {
+  }
+  return { open: openIDE, config: CONFIG };
+}
+export {
+  CONFIG,
+  addToTestApp,
+  browserPlugin2 as browserPlugin,
+  buildPlugin,
+  configure,
+  deployApp,
+  generateKey2 as generateKey,
+  idFromSpki,
+  install,
+  openIDE,
+  pack2 as pack,
+  packFiles,
+  publicKeyFromPpk,
+  readManifest,
+  setup,
+  sourceList,
+  unpack2 as unpack
+};
