@@ -10,7 +10,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 
 ```js
 (async () => {
-  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.5.0');
+  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.6.0');
   setup({
     installHosts: ['example.cybozu.com'], // インストールしてよい環境
     // fields: { source: 'source_zip', key: 'private_key' }, // フィールドコードを変えたとき
@@ -18,8 +18,8 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 })();
 ```
 
-- バージョンは必ず固定して読む(`@0.5.0`)。範囲で読むと、公開のたびに動きが変わる
-- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.5.0/+esm`
+- バージョンは必ず固定して読む(`@0.6.0`)。範囲で読むと、公開のたびに動きが変わる
+- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.6.0/+esm`
 - 1ファイル版: `dist/kintone-plugin-ide.iife.js` を入れて、別のファイルで `KintonePluginIDE.setup({ ... })`
 
 ## アプリに要るフィールド
@@ -31,6 +31,15 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 | plugin_zip | 添付ファイル | 最後に作ったプラグイン |
 | plugin_id | 文字列(1行) | プラグインID |
 | test_app | 数値 | 反映先のアプリ(任意) |
+
+## プラグイン開発の補助
+
+- **新しいプラグイン**(空のレコードを開いた時 / `new`): 名前、ひな形(TypeScript / Svelte 5 / Vue 3 / JavaScript)、設定画面の有無、モバイル対応、アイコンを選んで作る
+- **プラグインの設定**(上のボタン / `settings`): 名前・説明・ホームページ(日英中など)、バージョン、アイコン、反映のしかた、テスト用アプリ、manifest の desktop / mobile のファイルを、フォームで変える
+- **アイコン作成**: アイコン集(Iconify: Material Symbols / MDI / Lucide など)から検索 / 文字 / 画像から。背景色・形・余白を選んで 128×128 の PNG にする
+- **設定画面の自動生成**: 設定項目(文字・数値・チェック・選択肢・フィールド(1つ / 複数)・色)を並べると、`html/config.html` と `src/config.ts`(フォーム・必須チェック・保存)、`src/settings.ts`(型付きの `loadSettings(kintone.$PLUGIN_ID)`)を作る。手で直したファイルは上書きしない
+- **フィールドの型**(`fields [アプリID]`): アプリのフォームから `src/fields.ts`(`AppRecord` 型と `FIELDS` 定数)を作る
+- `plugin config`: テスト用アプリで、このプラグインの設定画面を開く
 
 ## 反映のしかた
 

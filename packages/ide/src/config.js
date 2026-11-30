@@ -7,7 +7,7 @@ export const CONFIG = {
   INSTALL_HOSTS: [], // インストールしてよい環境(setup の installHosts で渡す)。空ならインストールしない
   CDN: {
     // 画面(ツリー・エディタ・ターミナル)。jsDelivr の素のファイルを読む(ワーカーとフォントが隣にあるため)
-    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.1.0/dist/index.js',
+    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.2.0/dist/index.js',
     esbuild: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js',
     esbuildWasm: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm',
     validator: 'https://esm.sh/@kintone/plugin-manifest-validator@12.0.1',

@@ -26,8 +26,8 @@ export function installMonacoEnvironment(base) {
 export { languageOf } from './lang.js';
 
 export const DEFAULT_COMPILER_OPTIONS = {
-  target: monaco.typescript.ScriptTarget.ES2022,
-  module: monaco.typescript.ModuleKind.ESNext,
+  target: 9, // ES2022 (monaco's enum doesn't list every value)
+  module: 99, // ESNext
   moduleResolution: 100, // Bundler: extensionless relative imports, package.json "types"
   allowImportingTsExtensions: true,
   allowNonTsExtensions: true,
@@ -39,12 +39,12 @@ export const DEFAULT_COMPILER_OPTIONS = {
   skipLibCheck: true,
   resolveJsonModule: true,
   jsx: monaco.typescript.JsxEmit.ReactJSX,
-  lib: ['es2022', 'dom', 'dom.iterable'],
+  lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], // file names, as the compiler wants them (tsconfig: "es2022")
 };
 
 // types for imports a bundler understands but TypeScript doesn't
+// (.svelte is declared by the svelte package itself)
 export const ENV_DTS = `
-declare module '*.svelte' { const component: any; export default component; }
 declare module '*.vue' { const component: any; export default component; }
 declare module '*.css' { const css: string; export default css; }
 declare module '*.scss' { const css: string; export default css; }
@@ -75,8 +75,8 @@ export function stripJsonComments(text) {
   return out.replace(/,(\s*[}\]])/g, '$1');
 }
 const ENUMS = {
-  target: () => monaco.typescript.ScriptTarget,
-  module: () => monaco.typescript.ModuleKind,
+  target: () => ({ es3: 0, es5: 1, es6: 2, es2015: 2, es2016: 3, es2017: 4, es2018: 5, es2019: 6, es2020: 7, es2021: 8, es2022: 9, es2023: 10, es2024: 11, esnext: 99 }),
+  module: () => ({ none: 0, commonjs: 1, amd: 2, umd: 3, system: 4, es6: 5, es2015: 5, es2020: 6, es2022: 7, esnext: 99, node16: 100, node18: 101, nodenext: 199, preserve: 200 }),
   jsx: () => ({ preserve: 1, react: 2, 'react-native': 3, 'react-jsx': 4, 'react-jsxdev': 5 }),
   moduleResolution: () => ({ classic: 1, node: 2, node10: 2, node16: 3, nodenext: 99, bundler: 100 }),
   newLine: () => ({ crlf: 0, lf: 1 }),
@@ -89,7 +89,7 @@ export function compilerOptionsFromJson(json = {}) {
       const table = ENUMS[k]();
       const hit = Object.entries(table).find(([name]) => name.toLowerCase() === v.toLowerCase());
       if (hit) out[k] = hit[1];
-    } else if (k === 'lib' && Array.isArray(v)) out.lib = v.map((x) => String(x).toLowerCase());
+    } else if (k === 'lib' && Array.isArray(v)) out.lib = v.map((x) => `lib.${String(x).toLowerCase()}.d.ts`);
     // URLs in types (written for other editors) can't be resolved here
     else if (k === 'types' && Array.isArray(v)) { const t = v.filter((x) => !/^https?:/.test(x)); if (t.length) out.types = t; }
     else out[k] = v;

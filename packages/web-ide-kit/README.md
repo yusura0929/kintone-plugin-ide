@@ -13,7 +13,7 @@ Most in-browser IDEs with a file tree and a terminal run Node.js through WebCont
 - Monaco's own UI in your language (`locale: 'ja'`, `'ko'`, `'zh-cn'`, `'de'`, …)
 
 ```js
-import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.1.1/dist/index.js';
+import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.2.0/dist/index.js';
 
 const vfs = new VFS([
   ['package.json', JSON.stringify({ dependencies: { dayjs: '^1.11.0' } })],
@@ -50,7 +50,7 @@ Load it from **jsDelivr** (the files as published): the workers, CSS and fonts a
 | `theme` | initial color theme (`'dark'`, `'light'`, `'hc-black'`, `'Dracula'`, `'GitHub Light'`, …) |
 | `beforeClose` / `onClose` / `onChange` | hooks |
 
-The returned `ide` has `vfs`, `monaco`, `open(path, { line })`, `log.{info,ok,warn,error}`, `run(fn)` (one task at a time), `dirty()`, `markSaved()`, `typecheck()`, `format(paths)`, `download(path)`, `ui.{confirm,prompt,menu,quickOpen}`, `commands.register()`, `themes.set()`, `close()`.
+The returned `ide` has `vfs`, `monaco`, `open(path, { line })`, `log.{info,ok,warn,error}`, `run(fn)` (one task at a time), `dirty()`, `markSaved()`, `typecheck()`, `format(paths)`, `download(path)`, `ui.{confirm,prompt,menu,quickOpen}`, `commands.register()`, `themes.set()`, `openView({ id, title, render(element) })` (any UI in a tab — the `.wik-form` / `.wik-field` classes give a form layout), `close()`.
 
 ## Size
 

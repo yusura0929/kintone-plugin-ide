@@ -1,6 +1,6 @@
 {
   "name": "web-ide-kit",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "An embeddable browser IDE — file tree, virtual file system, Monaco editor, terminal, Vue / Svelte / YAML language services — that works without cross-origin isolation.",
   "type": "module",
   "main": "./dist/index.js",

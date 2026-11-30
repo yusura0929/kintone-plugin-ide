@@ -85,6 +85,9 @@ export interface IDE {
   upload(dir: string, files: File[]): Promise<void>;
   download(path: string): void;
   addAction(action: Action): void;
+  /** any UI in a tab. render may return a cleanup function. The .wik-form / .wik-field classes give a form layout */
+  openView(view: { id: string; title: string; icon?: string; side?: boolean; render(element: HTMLElement, panel: unknown): void | (() => void) }): unknown;
+  closeView(id: string): void;
   refresh(): void;
   close(options?: { force?: boolean }): Promise<boolean>;
 }

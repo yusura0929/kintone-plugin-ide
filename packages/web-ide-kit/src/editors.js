@@ -63,6 +63,19 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
   const panelIdFor = (path, kind = 'text') => `${kind}:${path}`;
   let seq = 0;
 
+  // views: any UI in a tab (forms, previews). id → { title, icon?, render(element, panelApi) → dispose? }
+  const views = new Map();
+  class ViewPanel {
+    constructor() { this.element = h('div', { className: 'wik-view' }); }
+    init({ params, api: papi }) {
+      this.papi = papi;
+      state.set(papi.id, { path: `view:${params.view}`, kind: 'view', renderer: this, view: params.view });
+      const v = views.get(params.view);
+      try { this.cleanup = v?.render(this.element, papi); } catch (e) { this.element.textContent = String(e?.message || e); }
+    }
+    focus() { this.element.querySelector('input,select,textarea,button')?.focus(); }
+    dispose() { try { typeof this.cleanup === 'function' && this.cleanup(); } catch {} state.delete(this.papi?.id); }
+  }
   class TextPanel {
     constructor(kind) { this.kind = kind; this.element = h('div', { className: 'wik-editor monaco-component' }); }
     init({ params, api: papi }) {
@@ -124,6 +137,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
       this.papi = papi;
       this.path = params.path;
       this.kind = params.kind || 'text';
+      this.view = params.view;
       this.icon = h('img', { alt: '' });
       this.name = h('span', { className: 'wik-tab-name' });
       this.dir = h('span', { className: 'wik-tab-dir' });
@@ -136,6 +150,13 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
     }
     update({ params }) { if (params.path) this.path = params.path; this.paint(); }
     paint() {
+      if (this.kind === 'view') {
+        const v = views.get(this.view);
+        this.name.textContent = v?.title || this.view;
+        if (v?.icon) this.icon.src = v.icon; else this.icon.style.display = 'none';
+        this.element.title = v?.title || '';
+        return;
+      }
       const p = state.get(this.papi.id)?.path || this.path;
       const name = basename(p);
       this.name.textContent = this.kind === 'diff' ? T.savedVsCurrent(name) : name;
@@ -160,7 +181,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
   };
   const api = createDockview(container, {
     theme: { ...themeDark, className: `${themeDark.className} wik-dock-theme` },
-    createComponent: ({ name }) => new TextPanel(name),
+    createComponent: ({ name }) => (name === 'view' ? new ViewPanel() : new TextPanel(name)),
     createTabComponent: () => new Tab(),
     createWatermarkComponent: watermark,
     disableFloatingGroups: true,
@@ -211,20 +232,32 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
     if (focus) setTimeout(() => r?.editor?.focus());
     return panel;
   }
+  /** opens (or focuses) a view tab. render(element, panelApi) may return a cleanup function */
+  function openView({ id, title, icon, render, side = false }) {
+    views.set(id, { title, icon, render });
+    const existing = api.panels.find((x) => state.get(x.id)?.view === id);
+    if (existing) { existing.api.setActive(); return existing; }
+    const ref = api.activePanel;
+    return api.addPanel({
+      id: `view:${id}:${++seq}`, component: 'view', tabComponent: 'tab', title, params: { view: id, kind: 'view' },
+      position: side && ref ? { referencePanel: ref.id, direction: 'right' } : ref ? { referenceGroup: ref.group } : undefined,
+    });
+  }
+  const closeView = (id) => { for (const p of [...api.panels]) if (state.get(p.id)?.view === id) p.api.close(); };
   function closePath(path) {
     for (const panel of [...api.panels]) if (state.get(panel.id)?.path === path) panel.api.close();
   }
   api.onDidRemovePanel((panel) => { if (previewId === panel.id) previewId = null; state.delete(panel.id); });
   api.onDidActivePanelChange(({ panel }) => {
     const s = panel && state.get(panel.id);
-    onActive?.(s?.path || null, s?.renderer?.editor || null);
+    onActive?.(s && s.kind !== 'view' ? s.path : null, s?.renderer?.editor || null);
   });
   const activeEditor = () => { const p = api.activePanel; return p ? state.get(p.id)?.renderer?.editor || null : null; };
   const activePath = () => { const p = api.activePanel; return p ? state.get(p.id)?.path || null : null; };
-  const openPaths = () => [...new Set([...state.values()].map((s) => s.path))];
+  const openPaths = () => [...new Set([...state.values()].filter((s) => s.kind !== 'view').map((s) => s.path))];
 
   return {
-    api, models, modelFor, disposeModel, preload, open, closePath, activeEditor, activePath, openPaths, refreshTabs, pathOf,
+    api, models, modelFor, disposeModel, preload, open, openView, closeView, closePath, activeEditor, activePath, openPaths, refreshTabs, pathOf,
     dispose: () => { api.dispose(); for (const m of models.values()) m.dispose(); models.clear(); },
   };
 }

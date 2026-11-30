@@ -4,7 +4,7 @@
  *
  *   使い方(アプリの「JavaScript / CSSでカスタマイズ」に入れる数行):
  *     (async () => {
- *       const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.5.0');
+ *       const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.6.0');
  *       setup({ installHosts: ['example.cybozu.com'] });
  *     })();
  */

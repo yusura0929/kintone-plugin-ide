@@ -52,12 +52,17 @@ export function commandsFor(ctx) {
     testapp: { usage: 'testapp <id>', help: 'テスト用アプリを設定', run: ([id]) => ctx.setTestApp(id) },
     app: { exclusive: false, help: 'テスト用アプリを開く', run: () => { const a = ctx.testApp(); return a ? window.open(`/k/${a}/`, '_blank') : log.warn('テスト用アプリが未設定です(testapp <id>)'); } },
     plugin: {
-      usage: 'plugin <ls|apps|rm>', help: 'インストール済み一覧 / 追加しているアプリ / アンインストール',
+      usage: 'plugin <ls|apps|rm|config>', help: 'インストール済み一覧 / 追加しているアプリ / アンインストール / テスト用アプリでの設定画面を開く',
       run: ([sub]) => {
         if (['ls', 'list'].includes(sub)) return ctx.pluginList();
         if (sub === 'apps') return ctx.pluginApps();
         if (['rm', 'uninstall'].includes(sub)) return ctx.pluginUninstall();
-        return log.error('plugin ls / plugin apps / plugin rm');
+        if (sub === 'config') {
+          const a = ctx.testApp(), id = ctx.pluginIdValue();
+          if (!a || !id) return log.warn('テスト用アプリとプラグインIDが要ります(一度インストールしてから)');
+          return window.open(`/k/admin/app/${a}/plugin/config?pluginId=${id}`, '_blank');
+        }
+        return log.error('plugin ls / plugin apps / plugin rm / plugin config');
       },
     },
     history: { help: 'インストールの履歴(レコードのコメント)', run: () => ctx.history() },
@@ -70,5 +75,8 @@ export function commandsFor(ctx) {
       },
     },
     save: { help: '保存(Ctrl/Cmd+S)', run: () => ctx.save() },
+    new: { exclusive: false, help: '新しいプラグインを作る(名前・ひな形・設定画面・アイコン)', run: () => ctx.openWizard() },
+    settings: { exclusive: false, help: 'プラグインの設定(名前・説明・バージョン・アイコン・反映先・設定画面の項目)', run: () => ctx.openSettings() },
+    fields: { usage: 'fields [アプリID]', help: 'アプリのフォームから src/fields.ts を作る(レコードの型・フィールドコード)', run: ([a]) => ctx.generateFields(a) },
   };
 }
