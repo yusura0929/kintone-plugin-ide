@@ -1,0 +1,31 @@
+# v* のタグを push すると、npm に「段階公開」する。
+# 公開されるのは、npmjs.com で持ち主が承認(2段階認証)したあと。
+# トークンは使わない(npm の Trusted Publishing / OIDC)。
+name: Publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  id-token: write # OIDC に必要
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false # 公開のビルドではキャッシュを使わない
+      - run: npm install -g npm@latest # Trusted Publishing は npm 11.5.1 以上
+      - name: タグと package.json のバージョンが一致するか
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm stage publish

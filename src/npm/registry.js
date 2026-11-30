@@ -1,0 +1,32 @@
+import { CONFIG } from '../config.js';
+
+// "@scope/name/sub/path" → { name: "@scope/name", sub: "/sub/path" }
+export function parseSpecifier(spec) {
+  const parts = spec.split('/');
+  const n = spec.startsWith('@') ? 2 : 1;
+  return { name: parts.slice(0, n).join('/'), sub: parts.length > n ? '/' + parts.slice(n).join('/') : '' };
+}
+// "dayjs@^1.11" / "@kintone/rest-api-client" → { name, range }
+export function parseInstallArg(arg) {
+  const at = arg.lastIndexOf('@');
+  return at > 0 ? { name: arg.slice(0, at), range: arg.slice(at + 1) } : { name: arg, range: '' };
+}
+export function readPackageJson(files) {
+  if (!files.has('package.json')) return { name: 'kintone-plugin', private: true, dependencies: {} };
+  try { const j = JSON.parse(files.get('package.json')); j.dependencies ??= {}; return j; } catch (e) { throw new Error('package.json がJSONとして読めません: ' + e.message); }
+}
+export async function registryInfo(name, tag = 'latest') {
+  const res = await fetch(`${CONFIG.CDN.registry}/${name.replace('/', '%2f')}/${encodeURIComponent(tag)}`);
+  if (res.status === 404) throw new Error(`npm に ${name}${tag !== 'latest' ? '@' + tag : ''} が見つかりません`);
+  if (!res.ok) throw new Error(`npm registry: ${res.status}`);
+  return res.json();
+}
+// dist-tag か完全なバージョンなら registry に聞いて "^x.y.z" にする。範囲指定(^1.2 など)はそのまま
+export async function resolveRange(name, range) {
+  if (range && /[\^~><=*x| ]/.test(range)) return range;
+  const { version } = await registryInfo(name, range || 'latest');
+  return range ? version : `^${version}`;
+}
+// shared: 依存を抱え込まない版(esm.sh が分けたモジュールを URL で共有する)
+export const npmUrl = (name, range, sub = '', { shared = false } = {}) =>
+  `${CONFIG.CDN.npm}/${name}${range ? '@' + range : ''}${sub}${/\.css$/.test(sub) ? '' : shared ? '?target=es2020' : '?target=es2020&bundle'}`;

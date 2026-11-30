@@ -1,0 +1,49 @@
+export interface FieldCodes {
+  /** 添付ファイル: ソース一式の zip(既定: source_zip) */
+  source?: string;
+  /** 添付ファイル: 秘密鍵 .ppk(既定: private_key) */
+  key?: string;
+  /** 添付ファイル: 作ったプラグイン(既定: plugin_zip) */
+  zip?: string;
+  /** 文字列(1行): プラグインID(既定: plugin_id) */
+  id?: string;
+  /** 数値: テスト用アプリのID(既定: test_app) */
+  testApp?: string;
+  /** 前の版のサブテーブル(移行用) */
+  legacy?: { files?: string; path?: string; content?: string } | null;
+}
+
+export interface SetupOptions {
+  /** インストールしてよい kintone のホスト名(例: 'example.cybozu.com')。入っていない環境ではインストールしない */
+  installHosts?: string[];
+  /** アプリのフィールドコード */
+  fields?: FieldCodes;
+  /** エディタのテーマ(modern-monaco / Shiki のテーマ名) */
+  theme?: string;
+  /** 外部ライブラリの URL を差し替える(社内に置いたものを使う場合など) */
+  cdn?: Record<string, unknown>;
+}
+
+export interface IDEHandle {
+  open(): Promise<unknown>;
+  config: unknown;
+}
+
+/** 詳細画面に「IDEで開く」を出す。カスタマイズから1回呼ぶ */
+export function setup(options?: SetupOptions): IDEHandle;
+export function configure(options?: SetupOptions): unknown;
+export function openIDE(): Promise<unknown>;
+
+/** files: パス → 中身(バイナリは "base64:..." )。manifest.json に従ってビルドし contents.zip を作る */
+export function buildPlugin(
+  files: Map<string, string>,
+  log: { info(t: string): void; ok(t: string): void; warn(t: string): void; error(t: string): void },
+  options?: { prod?: boolean },
+): Promise<{ manifest: any; contentsZip: Uint8Array; outputs: Map<string, Uint8Array> }>;
+
+/** 1024bit RSA の秘密鍵(.ppk、PKCS#1 PEM)を作る */
+export function generateKey(): Promise<string>;
+/** contents.zip に署名してプラグインの zip を作る */
+export function pack(contentsZip: Uint8Array, ppk: string): Promise<{ id: string; plugin: Uint8Array }>;
+/** プラグインの zip の署名を確かめて中身を取り出す */
+export function unpack(pluginZip: Uint8Array): Promise<{ contents: Record<string, Uint8Array>; verified: boolean; id: string | null } | null>;
