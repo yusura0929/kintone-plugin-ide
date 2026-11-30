@@ -97,7 +97,7 @@ const sveltePlugin = {
 };
 
 self.onmessage = () => {
-  initialize((rawCtx, { compilerOptions: rawOptions = {}, dependencies = {} } = {}) => {
+  initialize((rawCtx, { compilerOptions: rawOptions = {}, dependencies = {}, extraFiles = {} } = {}) => {
     // monaco calls this before its worker server is ready: the model list is empty until then
     const ctx = { host: rawCtx.host, getMirrorModels: () => { try { return rawCtx.getMirrorModels(); } catch { return []; } } };
     const env = {
@@ -112,7 +112,17 @@ self.onmessage = () => {
         (name) => dependencies[name],
       ),
     };
-    const { options } = ts.convertCompilerOptionsFromJson(rawOptions, '/');
+    // "types" written for other editors (URLs, names that only exist there) would stop type checking
+    // files given by the page (e.g. kintone.d.ts): served by the file system and added to every program
+    const extra = new Map(Object.entries(extraFiles).map(([p, t]) => ['/' + p.replace(/^\/+/, ''), t]));
+    const { stat, readFile } = env.fs;
+    const now = Date.now();
+    env.fs.stat = async (uri) => (extra.has(uri.path) ? { type: 1, ctime: now, mtime: now, size: extra.get(uri.path).length } : stat(uri));
+    env.fs.readFile = async (uri) => (extra.has(uri.path) ? extra.get(uri.path) : readFile(uri));
+    const json = { ...rawOptions };
+    if (Array.isArray(json.types)) json.types = json.types.filter((t) => !/^https?:/.test(t) && !/^kintone-plugin-ide-env$/.test(t));
+    if (Array.isArray(json.types) && !json.types.length) delete json.types;
+    const { options } = ts.convertCompilerOptionsFromJson(json, '/');
     const compilerOptions = {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
       allowImportingTsExtensions: true, allowJs: true, strict: true, noEmit: true, skipLibCheck: true, esModuleInterop: true,
@@ -162,6 +172,16 @@ self.onmessage = () => {
     service = createTypeScriptWorkerLanguageService({
       typescript: ts, compilerOptions, workerContext: ctx, env, uriConverter: { asFileName, asUri },
       languagePlugins: [createVueLanguagePlugin(ts, compilerOptions, vueOptions, asFileName), sveltePlugin],
+      setup({ project }) {
+        const host = project.typescript?.languageServiceHost;
+        if (!host || !extra.size) return;
+        const names = host.getScriptFileNames.bind(host);
+        host.getScriptFileNames = () => [...names(), ...extra.keys()];
+        const snap = host.getScriptSnapshot.bind(host);
+        host.getScriptSnapshot = (f) => (extra.has(f) ? ts.ScriptSnapshot.fromString(extra.get(f)) : snap(f));
+        const ver = host.getScriptVersion.bind(host);
+        host.getScriptVersion = (f) => (extra.has(f) ? '1' : ver(f));
+      },
       // pug and emmet have no browser build (they would only warn and break the template plugin)
       languageServicePlugins: [semantic, createDirectiveComment(), ...createVueLanguageServicePlugins(ts, client).filter((p) => !/pug|jade|emmet/i.test(p.name || ''))],
     });

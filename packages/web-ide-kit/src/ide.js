@@ -188,11 +188,16 @@ export async function createIDE(o = {}) {
   ts.typescriptDefaults.setEagerModelSync(true);
   const addLib = (content, path) => { ts.typescriptDefaults.addExtraLib(content, path); ts.javascriptDefaults.addExtraLib(content, path); };
   addLib(ENV_DTS + (o.typescript?.env || ''), 'file:///node_modules/@types/web-ide-kit-env/index.d.ts');
-  for (const lib of o.typescript?.extraLibs || []) {
-    const path = `file:///${normalize(lib.path)}`;
-    if (lib.content != null) addLib(lib.content, path);
-    else if (lib.url) fetch(lib.url).then((r) => r.text()).then((t) => addLib(t, path)).catch((e) => log.warn(`types: ${lib.url} (${e.message})`));
-  }
+  // extra declaration files (kintone.d.ts, ...). Kept here too, for the Vue / Svelte worker
+  const extraFiles = {};
+  const extraLibsReady = Promise.all((o.typescript?.extraLibs || []).map(async (lib) => {
+    const p = normalize(lib.path);
+    try {
+      const text = lib.content ?? (await fetch(lib.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }));
+      addLib(text, `file:///${p}`);
+      extraFiles[p] = text;
+    } catch (e) { log.warn(`types: ${lib.url || p} (${e.message})`); }
+  }));
   const typer = createTypeAcquirer({ addLib: (c, p) => addLib(c, p), cdn: o.cdn?.types, log: { info: () => {}, warn: (t) => console.warn(t) } });
   const acquireTypes = () => {
     if (o.typescript?.acquireTypes === false) return;
@@ -238,7 +243,9 @@ export async function createIDE(o = {}) {
       const uri = monaco.Uri.parse('file:///node_modules/@types/web-ide-kit-svelte/index.d.ts');
       if (!monaco.editor.getModel(uri)) monaco.editor.createModel('/// <reference types="svelte" />\n', 'typescript', uri);
     }
+    await extraLibsReady;
     langs.enableVolar({
+      extraFiles,
       compilerOptions: tsconfigJson()?.compilerOptions || {},
       dependencies: { typescript: '5.9.3', '@vue/language-core': '3.3.14', ...deps },
       syncUris,

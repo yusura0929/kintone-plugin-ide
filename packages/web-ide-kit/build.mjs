@@ -35,7 +35,7 @@ await esbuild.build({
 {
   const { readFileSync, writeFileSync } = await import('node:fs');
   const f = 'dist/workers/volar.worker.js';
-  writeFileSync(f, `importScripts(${JSON.stringify(TS_URL)});\n` + readFileSync(f, 'utf8'));
+  writeFileSync(f, `self.process ??= { env: {}, cwd: () => '/', platform: 'browser', versions: {}, argv: [], nextTick: (fn, ...a) => queueMicrotask(() => fn(...a)) };\nimportScripts(${JSON.stringify(TS_URL)});\n` + readFileSync(f, 'utf8'));
 }
 await esbuild.build({
   entryPoints: Object.entries(workers).map(([out, i]) => ({ in: i, out: `${out}.worker` })),

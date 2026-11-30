@@ -36,9 +36,9 @@ export function setupLanguages(monaco, { log = {}, yamlSchemas = [] } = {}) {
 
   // Vue / Svelte: one Volar worker for both, started when the first such file is opened
   let volar = null;
-  function enableVolar({ compilerOptions = {}, dependencies = {}, syncUris }) {
+  function enableVolar({ compilerOptions = {}, dependencies = {}, extraFiles = {}, syncUris }) {
     if (volar) return volar;
-    const worker = createLanguageWorker(monaco, 'volar', { compilerOptions, dependencies });
+    const worker = createLanguageWorker(monaco, 'volar', { compilerOptions, dependencies, extraFiles });
     const langs = ['vue', 'svelte'];
     const disposables = [activateMarkers(worker, langs, 'volar', syncUris, monaco.editor), activateAutoInsertion(worker, langs, syncUris, monaco.editor)];
     volar = registerProviders(worker, langs, syncUris, monaco.languages).then((d) => { disposables.push(d); return worker; }, (e) => { log.warn?.(`vue/svelte: ${e.message}`); });
