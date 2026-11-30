@@ -173,7 +173,7 @@ export async function createIDE(o = {}) {
   const ts = monaco.typescript;
   // compiler options: defaults < createIDE({ typescript: { compilerOptions } }) < tsconfig.json in the project
   const tsconfigJson = () => { try { const t = vfs.readText('tsconfig.json'); return t ? JSON.parse(stripJsonComments(t)) : null; } catch { return null; } };
-  let tsconfigText = null;
+  let tsconfigText; // undefined: not applied yet
   function applyTsconfig() {
     const text = vfs.readText('tsconfig.json') ?? null;
     if (text === tsconfigText) return;

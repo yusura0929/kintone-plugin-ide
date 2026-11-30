@@ -43,8 +43,8 @@ export const DEFAULT_COMPILER_OPTIONS = {
 };
 
 // types for imports a bundler understands but TypeScript doesn't
+// (.svelte is declared by the svelte package itself)
 export const ENV_DTS = `
-declare module '*.svelte' { const component: any; export default component; }
 declare module '*.vue' { const component: any; export default component; }
 declare module '*.css' { const css: string; export default css; }
 declare module '*.scss' { const css: string; export default css; }
