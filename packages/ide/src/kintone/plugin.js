@@ -1,4 +1,4 @@
-// プラグインのインストール・テスト用アプリへの反映
+// プラグインのインストール・反映先のアプリへの反映
 import { api, apiError, canInstall, uploadFile } from './api.js';
 
 export async function install(plugin, id, zipName, log) {
@@ -24,7 +24,7 @@ export async function deployApp(app) {
   throw new Error('反映が終わりませんでした');
 }
 
-export async function addToTestApp(app, id, log) {
+export async function addToApp(app, id, log) {
   try {
     const { plugins } = await api('/k/v1/preview/app/plugins.json', 'GET', { app });
     if (!plugins.some((p) => p.id === id)) {
@@ -32,30 +32,26 @@ export async function addToTestApp(app, id, log) {
       log.info(`アプリ ${app} にプラグインを追加しました`);
     }
     await deployApp(app);
-    log.ok(`テスト用アプリに反映しました  /k/${app}/`);
-  } catch (e) { throw new Error(`テスト用アプリ(${app})への反映に失敗しました: ${apiError(e)}`); }
+    log.ok(`反映先のアプリに反映しました  /k/${app}/`);
+  } catch (e) { throw new Error(`反映先のアプリ(${app})への反映に失敗しました: ${apiError(e)}`); }
 }
 
-// JS / CSS カスタマイズとして反映する。manifest.json の desktop / mobile の js・css を、そのままアプリのカスタマイズにする。
+// JS / CSS カスタマイズとして反映する。list は buildCustomize の結果({ url } か { name })。
 // アプリにほかのファイルや URL が入っていれば、それは残して前に置く(ライブラリが先に読まれるように)。
 const MIME = { js: 'text/javascript', css: 'text/css' };
-export async function deployCustomize(app, { manifest, outputs, prefix }, log) {
+export async function deployCustomize(app, { list, outputs, prefix }, log) {
   const cur = await api('/k/v1/preview/app/customize.json', 'GET', { app });
   const ours = new Set();
   const next = { desktop: { js: [], css: [] }, mobile: { js: [], css: [] } };
   const uploads = [];
   for (const where of ['desktop', 'mobile']) {
     for (const kind of ['js', 'css']) {
-      const list = (manifest[where] && manifest[where][kind]) || [];
-      for (const f of list) {
-        if (/^https?:\/\//.test(f)) { ours.add(f); next[where][kind].push({ type: 'URL', url: f }); continue; }
-        const path = f.replace(/^\.?\//, '');
-        const bytes = outputs.get(path);
-        if (!bytes) throw new Error(`${path} がビルドの結果にありません`);
-        const name = `${prefix}-${path.split('/').pop()}`;
+      for (const item of list[where][kind]) {
+        if (item.url) { ours.add(item.url); next[where][kind].push({ type: 'URL', url: item.url }); continue; }
+        const name = `${prefix}-${item.name}`;
         ours.add(name);
         const entry = { type: 'FILE', file: { fileKey: null } };
-        uploads.push(uploadFile(bytes, name, MIME[kind]).then((k) => { entry.file.fileKey = k; }));
+        uploads.push(uploadFile(outputs.get(item.name), name, MIME[kind]).then((k) => { entry.file.fileKey = k; }));
         next[where][kind].push(entry);
       }
     }

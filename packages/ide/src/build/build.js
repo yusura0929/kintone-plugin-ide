@@ -54,13 +54,8 @@ export function readManifest(files) {
   return manifest;
 }
 
-/**
- * npm のパッケージは esbuild がバンドルするので、js/*.js の中に入る。
- * node_modules/ そのものは contents.zip には入らない(manifest に書いたファイルだけが入る)。
- */
-export async function buildPlugin(files, log, { prod = false, vendor } = {}) {
-  const manifest = readManifest(files);
-  const outputs = new Map();
+// esbuild で1つずつ束ねる道具。entry(src/...)→ out(js/... / css/...)
+async function createBundler(files, log, { prod = false, vendor } = {}) {
   const es = await loadEsbuild();
   // IDE のファイルは文字列(バイナリは "base64:...")。プラグインには Uint8Array で見せる
   const source = { has: (p) => files.has(p), get: (p) => { const t = files.get(p); return t !== undefined && isBinary(t) ? toBytes(t) : t; } };
@@ -77,10 +72,7 @@ export async function buildPlugin(files, log, { prod = false, vendor } = {}) {
     cache: { get: idbGet, set: idbSet },
     log: { info: log.info, warn: (t) => log.warn(/package\.json にありません/.test(t) ? `${t}。npm install で node_modules に入ります` : t) },
   });
-  for (const out of sourceList(manifest)) {
-    if (files.has(out) && !isVendor(out)) { outputs.set(out, toBytes(files.get(out))); continue; }
-    const entry = (out.endsWith('.js') || out.endsWith('.css')) && entryCandidates(out).find((p) => files.has(p));
-    if (!entry) throw new Error(`manifest.json の "${out}" がありません${/\.(js|css)$/.test(out) ? `(${entryCandidates(out).join(' / ')} も無し)` : ''}`);
+  return async function bundle(entry, out) {
     const t = performance.now();
     const r = await es.build({
       entryPoints: [entry], bundle: true, write: false, outfile: out,
@@ -95,10 +87,68 @@ export async function buildPlugin(files, log, { prod = false, vendor } = {}) {
     for (const w of r.warnings || []) log.warn(fmtMsg(w));
     if (r.errors && r.errors.length) { r.errors.forEach((er) => log.error(fmtMsg(er))); throw new Error(`${entry} のビルドに失敗しました`); }
     const file = r.outputFiles.find((f) => f.path.endsWith(out.endsWith('.css') ? '.css' : '.js'));
-    outputs.set(out, file.contents);
     log.ok(`${entry} → ${out} (${kb(file.contents.length)}, ${Math.round(performance.now() - t)} ms${prod ? ', 本番' : ''})`);
+    return file.contents;
+  };
+}
+
+/**
+ * プラグイン: manifest.json に書いたファイルを作って contents.zip にする。
+ * npm のパッケージは esbuild がバンドルするので、js/*.js の中に入る(node_modules/ そのものは入らない)。
+ */
+export async function buildPlugin(files, log, opts = {}) {
+  const manifest = readManifest(files);
+  const outputs = new Map();
+  const bundle = await createBundler(files, log, opts);
+  for (const out of sourceList(manifest)) {
+    if (files.has(out) && !isVendor(out)) { outputs.set(out, toBytes(files.get(out))); continue; }
+    const entry = (out.endsWith('.js') || out.endsWith('.css')) && entryCandidates(out).find((p) => files.has(p));
+    if (!entry) throw new Error(`manifest.json の "${out}" がありません${/\.(js|css)$/.test(out) ? `(${entryCandidates(out).join(' / ')} も無し)` : ''}`);
+    outputs.set(out, await bundle(entry, out));
   }
   await validateManifest(manifest, outputs, log);
   const entries = {}; for (const [k, v] of outputs) entries[k] = v;
   return { manifest, contentsZip: zipSync(entries, { level: 9 }), outputs };
+}
+
+// ---- JS / CSS カスタマイズ ----
+// customize.json: どのファイルを入口にするか(URL も書ける)
+//   { "desktop": { "js": ["src/desktop.ts"], "css": ["src/desktop.css"] }, "mobile": { "js": [], "css": [] } }
+export const CUSTOMIZE_JSON = 'customize.json';
+export const DEFAULT_CUSTOMIZE = { desktop: { js: ['src/desktop.ts'], css: [] }, mobile: { js: [], css: [] } };
+export function readCustomize(files) {
+  if (!files.has(CUSTOMIZE_JSON)) return structuredClone(DEFAULT_CUSTOMIZE);
+  let c;
+  try { c = JSON.parse(files.get(CUSTOMIZE_JSON)); } catch (e) { throw new Error(`${CUSTOMIZE_JSON} がJSONとして読めません: ${e.message}`); }
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
+  return { desktop: { js: list(c.desktop?.js), css: list(c.desktop?.css) }, mobile: { js: list(c.mobile?.js), css: list(c.mobile?.css) } };
+}
+/**
+ * カスタマイズ: 入口ごとに JS / CSS を作る。
+ * 返り値の list は、アプリのカスタマイズに入れる順番(URL はそのまま、ファイルは outputs の名前)
+ */
+export async function buildCustomize(files, log, opts = {}) {
+  const config = readCustomize(files);
+  const bundle = await createBundler(files, log, opts);
+  const outputs = new Map();
+  const list = { desktop: { js: [], css: [] }, mobile: { js: [], css: [] } };
+  const used = new Set();
+  for (const where of ['desktop', 'mobile']) {
+    for (const kind of ['js', 'css']) {
+      for (const item of config[where][kind]) {
+        if (/^https?:\/\//.test(item)) { list[where][kind].push({ url: item }); continue; }
+        const entry = item.replace(/^\.?\//, '');
+        if (!files.has(entry)) throw new Error(`${CUSTOMIZE_JSON} の "${entry}" がありません`);
+        // 名前: src/desktop.ts → desktop.js(モバイルは mobile- を付ける。かぶったら番号)
+        let base = `${where === 'mobile' ? 'mobile-' : ''}${entry.split('/').pop().replace(/\.[^.]+$/, '')}`;
+        let name = `${base}.${kind}`;
+        for (let i = 2; used.has(name); i++) name = `${base}-${i}.${kind}`;
+        used.add(name);
+        outputs.set(name, await bundle(entry, `${kind}/${name}`));
+        list[where][kind].push({ name });
+      }
+    }
+  }
+  if (!outputs.size && !Object.values(list).some((w) => w.js.length || w.css.length)) throw new Error(`${CUSTOMIZE_JSON} に入口がありません`);
+  return { config, outputs, list };
 }

@@ -4,7 +4,7 @@
  *
  *   使い方(アプリの「JavaScript / CSSでカスタマイズ」に入れる数行):
  *     (async () => {
- *       const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.6.0');
+ *       const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.7.0');
  *       setup({ installHosts: ['example.cybozu.com'] });
  *     })();
  */
@@ -17,7 +17,7 @@ export { CONFIG, configure, openIDE };
 export { buildPlugin, sourceList, readManifest } from './build/build.js';
 export { generateKey, pack, packFiles, unpack, idFromSpki, publicKeyFromPpk } from 'kintone-plugin-web-signer';
 export { browserPlugin } from 'esbuild-plugin-browser';
-export { install, addToTestApp, deployApp } from './kintone/plugin.js';
+export { install, addToApp, deployApp, deployCustomize } from './kintone/plugin.js';
 
 const open = () => openIDE().catch((e) => { console.error(e); alert('IDEを開けませんでした\n' + e.message); });
 

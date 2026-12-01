@@ -9,11 +9,11 @@ Most in-browser IDEs with a file tree and a terminal run Node.js through WebCont
 - **Languages**: TypeScript / JavaScript with automatic type acquisition for `package.json` dependencies, `tsconfig.json` support, **Vue and Svelte** (Volar), **YAML** (monaco-yaml), CSS / SCSS / Less / HTML / JSON, Prettier formatting, Emmet
 - **Terminal**: xterm.js with a command registry (`ls`, `cat`, `grep`, `mv`, `format`, … and your own)
 - **Virtual file system**: an in-memory `VFS` with change events and zip import / export
-- **Isolation**: rendered in a shadow root, so the host page's CSS can't break it
+- **Isolation**: everything is scoped under `.wik-root`; `shadow: true` renders in a shadow root instead (the host page's CSS can't reach it, but monaco's mouse hover doesn't work there)
 - Monaco's own UI in your language (`locale: 'ja'`, `'ko'`, `'zh-cn'`, `'de'`, …)
 
 ```js
-import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.2.0/dist/index.js';
+import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.3.0/dist/index.js';
 
 const vfs = new VFS([
   ['package.json', JSON.stringify({ dependencies: { dayjs: '^1.11.0' } })],
@@ -37,7 +37,7 @@ Load it from **jsDelivr** (the files as published): the workers, CSS and fonts a
 |---|---|
 | `vfs` / `files` | a `VFS`, or `[path, content][]` (content: string, or `Uint8Array` for binary) |
 | `mount` | an element to render into (default: a full-page overlay) |
-| `shadow` | `false` to render without a shadow root |
+| `shadow` | `true` to render in a shadow root (isolates from the page's CSS; monaco's mouse hover doesn't work there) |
 | `locale` / `messages` | UI language (`'en'`, `'ja'`) and text overrides |
 | `title` | string, or `(ide) => string` |
 | `actions` | top-bar buttons with optional keys (`'Mod+S'`): `{ id, label, keys?, primary?, run(ide) }` |

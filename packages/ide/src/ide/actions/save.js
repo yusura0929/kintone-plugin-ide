@@ -20,8 +20,7 @@ export function setupSave(ctx) {
     if (ctx.settings.format) await ctx.formatFiles(state.sourcePaths());
     if (!(F.source in ctx.record)) throw new Error(`添付ファイルのフィールド「${F.source}」がありません(ソースの zip を保存する場所です)`);
     const zip = await state.toZip();
-    const m = ctx.manifestInfo();
-    const name = `${m ? safeName(m.name) : 'plugin'}-src.zip`;
+    const name = `${safeName(ctx.projectName()).replace(/\s+/g, '-') || 'project'}-src.zip`;
     const update = { [F.source]: { value: [{ fileKey: await uploadFile(zip, name, 'application/zip') }] } };
     await api('/k/v1/record.json', 'PUT', { app: appId, id: recordId, record: update });
     state.markSaved();

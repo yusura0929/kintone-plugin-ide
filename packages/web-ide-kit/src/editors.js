@@ -9,7 +9,7 @@ import { basename, dirname } from './vfs.js';
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon', bmp: 'image/bmp', avif: 'image/avif', svg: 'image/svg+xml' };
 const kb = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
-export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDirty, savedText, editorOptions = {}, onActive, onEditorCreated }) {
+export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDirty, savedText, editorOptions = {}, onActive, onEditorCreated, onOpenRequest }) {
   // ---- models ----
   const models = new Map();
   let applying = false; // a model edit is being written to the VFS
@@ -252,12 +252,24 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
     const s = panel && state.get(panel.id);
     onActive?.(s && s.kind !== 'view' ? s.path : null, s?.renderer?.editor || null);
   });
+  // "Go to Definition" and friends into another file: open it in a tab (standalone monaco can't by itself)
+  const opener = monaco.editor.registerEditorOpener?.({
+    openCodeEditor(_source, resource, selectionOrPosition) {
+      const p = pathOf(resource);
+      if (!vfs.isFile(p) && !models.has(p)) return false;
+      const pos = selectionOrPosition && ('startLineNumber' in selectionOrPosition
+        ? { line: selectionOrPosition.startLineNumber, column: selectionOrPosition.startColumn }
+        : { line: selectionOrPosition.lineNumber, column: selectionOrPosition.column });
+      onOpenRequest ? onOpenRequest(p, pos || {}) : open(p, { pinned: true, ...(pos || {}) });
+      return true;
+    },
+  });
   const activeEditor = () => { const p = api.activePanel; return p ? state.get(p.id)?.renderer?.editor || null : null; };
   const activePath = () => { const p = api.activePanel; return p ? state.get(p.id)?.path || null : null; };
   const openPaths = () => [...new Set([...state.values()].filter((s) => s.kind !== 'view').map((s) => s.path))];
 
   return {
     api, models, modelFor, disposeModel, preload, open, openView, closeView, closePath, activeEditor, activePath, openPaths, refreshTabs, pathOf,
-    dispose: () => { api.dispose(); for (const m of models.values()) m.dispose(); models.clear(); },
+    dispose: () => { opener?.dispose(); api.dispose(); for (const m of models.values()) m.dispose(); models.clear(); },
   };
 }

@@ -58,8 +58,9 @@ export async function createIDE(o = {}) {
   // monaco / xterm / dockview styles (and the icon font: fonts only work when declared in the page itself)
   const cssUrl = base && new URL('./index.css', base).href;
   if (cssUrl && !document.getElementById('wik-css')) document.head.append(h('link', { id: 'wik-css', rel: 'stylesheet', href: cssUrl }));
-  // shadow: the IDE lives in a shadow root, so the page's CSS can't reach it (and ours stays inside)
-  const shadow = o.shadow !== false && typeof Element.prototype.attachShadow === 'function';
+  // shadow: the IDE lives in a shadow root, so the page's CSS can't reach it (and ours stays inside).
+  // Off by default: monaco's mouse hover (types, error messages) does not work inside a shadow root.
+  const shadow = o.shadow === true && typeof Element.prototype.attachShadow === 'function';
   if (!shadow && !document.getElementById('wik-style')) document.head.append(h('style', { id: 'wik-style', textContent: CSS }));
 
   // ---- skeleton ----
@@ -275,6 +276,7 @@ export async function createIDE(o = {}) {
     isDirty: (p) => getMarks().files.has(p),
     savedText: (p) => { const v = saved.get(p); return typeof v === 'string' ? v : ''; },
     editorOptions: o.editorOptions,
+    onOpenRequest: (p, { line, column }) => open(p, { pinned: true, line, column }),
     onActive: (p, ed) => { current = p; currentEditor = ed; if (p && o.followActive !== false) tree.reveal(p, { select: true }); updateStatus(); },
     onEditorCreated: (ed) => {
       extras.enableEmmet();

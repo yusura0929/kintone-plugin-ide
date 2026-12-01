@@ -14,6 +14,8 @@ import { setupNpm } from './actions/npm.js';
 import { setupMisc } from './actions/misc.js';
 import { commandsFor } from './commands.js';
 import { setupPluginViews } from '../plugin/views.js';
+import { scaffold } from '../plugin/scaffold.js';
+import { letterIcon } from '../plugin/icon.js';
 
 let opened = null;
 
@@ -41,9 +43,16 @@ async function start() {
     for (const d of sources.dirs) vfs.mkdir(d);
     for (const [p, t] of sources.files) vfs.write(p, toVfs(t));
   });
-  ctx.testApp = () => Number(ctx.record[F.testApp] && ctx.record[F.testApp].value) || 0;
-  ctx.pluginIdValue = () => ctx.record[F.id] && ctx.record[F.id].value;
+  const val = (code) => ctx.record[code]?.value;
+  // プラグインかカスタマイズか(レコードのラジオボタン。フィールドが無ければプラグイン)
+  const kind = val(F.kind) === CONFIG.KIND.customize ? 'customize' : 'plugin';
+  ctx.kind = () => kind;
+  ctx.targetApp = () => Number(val(F.targetApp)) || 0;
+  ctx.pluginIdValue = () => val(F.id) || '';
   ctx.manifestInfo = () => { try { const m = JSON.parse(vfs.readText('manifest.json')); return { name: m.name.ja || m.name.en, version: m.version }; } catch { return null; } };
+  // プロジェクト名(レコードのフィールド)。ファイル名にも使う
+  ctx.projectName = () => (val(F.name) || '').trim() || ctx.manifestInfo()?.name || (kind === 'plugin' ? 'plugin' : 'customize');
+  const KIND_LABEL = kind === 'plugin' ? 'プラグイン' : 'カスタマイズ';
 
   const { settings } = ctx;
   const toggle = (key, label) => {
@@ -63,36 +72,35 @@ async function start() {
     locale: 'ja',
     isVendor,
     title: () => {
-      const m = ctx.manifestInfo();
-      return `${m ? `${m.name} v${m.version}` : '(manifest.json なし)'}  ・  レコード ${recordId}`;
+      const m = kind === 'plugin' ? ctx.manifestInfo() : null;
+      return `${ctx.projectName()}${m ? ` v${m.version}` : ''}  ・  ${KIND_LABEL}  ・  レコード ${recordId}`;
     },
     typescript: {
       // kintone の型(@kintone/dts-gen)
       extraLibs: [{ url: CONFIG.CDN.kintoneDts, path: 'node_modules/@types/kintone/index.d.ts' }],
     },
     actions: [
-      { id: 'settings', label: 'プラグインの設定', exclusive: false, run: () => ctx.openSettings() },
+      { id: 'settings', label: `${KIND_LABEL}の設定`, exclusive: false, run: () => ctx.openSettings() },
       { id: 'save', label: '保存', keys: 'Mod+S', run: () => ctx.save() },
       { id: 'build', label: 'ビルド', keys: 'Mod+B', run: () => ctx.buildOnly() },
-      { id: 'download', label: 'ダウンロード', title: 'プラグインの zip をダウンロード', run: async () => { const r = await ctx.buildAndPack(); downloadBlob(r.plugin, r.zipName); } },
-      ...(canInstall() ? [{ id: 'install', label: 'インストール', keys: 'Mod+Enter', primary: true, title: '保存 → ビルド → 反映(プラグイン or JS / CSS カスタマイズ)', run: () => ctx.buildAndInstall() }] : []),
+      { id: 'download', label: 'ダウンロード', title: kind === 'plugin' ? 'プラグインの zip をダウンロード' : 'JS / CSS をまとめた zip をダウンロード', run: async () => { const r = await ctx.downloadable(); downloadBlob(r.bytes, r.name); } },
+      ...(canInstall() ? [{
+        id: 'install', label: kind === 'plugin' ? 'インストール' : 'アプリに反映', keys: 'Mod+Enter', primary: true,
+        title: kind === 'plugin' ? '保存 → ビルド → パッケージ → インストール → 反映先のアプリに追加' : '保存 → ビルド → 反映先のアプリの JS / CSS カスタマイズに入れる',
+        run: () => ctx.buildAndInstall(),
+      }] : []),
       { id: 'close', label: '閉じる', exclusive: false, run: () => ide.close() },
     ],
     status: () => {
-      const testApp = ctx.testApp();
+      const app = ctx.targetApp();
       const pid = ctx.pluginIdValue();
       const b = (t) => { const e = document.createElement('b'); e.textContent = t; return e; };
       const span = (...c) => { const e = document.createElement('span'); e.append(...c); return e; };
-      const target = ctx.getTarget?.() || 'plugin';
-      const tb = document.createElement('button');
-      tb.textContent = `反映: ${target === 'customize' ? 'JS/CSS カスタマイズ' : 'プラグイン'}`;
-      tb.title = 'クリックで切り替え。プラグインとしてインストールするか、テスト用アプリの JS / CSS カスタマイズに直接入れるか';
-      tb.onclick = () => ctx.setTarget(target === 'customize' ? 'plugin' : 'customize');
       return [
-        tb,
-        toggle('prod', '本番ビルド'), toggle('typecheck', '型チェック'), toggle('format', '保存時に整形'), toggle('watch', '保存でインストール'),
-        span('テスト用アプリ: ', b(testApp ? `#${testApp}` : '未設定')),
-        span('ID: ', b(pid ? pid.slice(0, 8) + '…' : '未作成')),
+        span(b(KIND_LABEL)),
+        toggle('prod', '本番ビルド'), toggle('typecheck', '型チェック'), toggle('format', '保存時に整形'), toggle('watch', kind === 'plugin' ? '保存でインストール' : '保存で反映'),
+        span('反映先: ', b(app ? `#${app}` : 'なし')),
+        ...(kind === 'plugin' ? [span('ID: ', b(pid ? pid.slice(0, 8) + '…' : '未作成'))] : []),
       ];
     },
     contextMenu: ({ path, readonly }) => {
@@ -150,16 +158,8 @@ async function start() {
     },
     showDiff: (p) => ide.editors.open(p, { kind: 'diff' }),
   });
-  // 反映のしかたに合わせて、ボタンの名前を変える
-  ctx.onTargetChange = (t) => {
-    const btn = ide.root.querySelector('.wik-bar .wik-btn.primary');
-    if (btn) btn.textContent = t === 'customize' ? 'カスタマイズに反映' : 'インストール';
-    ide.log.info(`反映のしかた: ${t === 'customize' ? `JS / CSS カスタマイズ(アプリ ${ctx.testApp() || '未設定'})` : 'プラグイン'}`);
-    ide.refresh();
-  };
   setupSave(ctx);
   setupRelease(ctx);
-  { const btn = ide.root.querySelector('.wik-bar .wik-btn.primary'); if (btn && ctx.getTarget() === 'customize') btn.textContent = 'カスタマイズに反映'; }
   setupZip(ctx);
   setupNpm(ctx);
   setupMisc(ctx);
@@ -167,14 +167,18 @@ async function start() {
 
   // ---- 最初の表示 ----
   const { log } = ide;
-  const empty = !ctx.state.sourcePaths().length;
+  // 空のレコードなら、最小限のファイルだけ置く(中身はほぼ空)
+  if (!ctx.state.sourcePaths().length) {
+    vfs.batch(() => { for (const [p, t] of Object.entries(scaffold(kind, ctx.projectName()))) vfs.write(p, t); });
+    if (kind === 'plugin') vfs.write('image/icon.png', await letterIcon(ctx.projectName()));
+    log.info(`${KIND_LABEL}の最小限のファイルを置きました。保存すると残ります(サンプルは sample で)`);
+  }
   await ctx.restoreDraft();
   ide.editors.preload();
   const first = ['src/desktop.ts', 'src/desktop.js', 'manifest.json'].find((p) => vfs.isFile(p)) || ctx.state.sourcePaths()[0];
   if (first) ide.open(first);
-  // まだ何も無いレコードなら、名前とひな形を選ぶところから
-  if (empty) { log.info('ファイルがありません。「新しいプラグイン」で名前とひな形を選んでください(sample でサンプルも入れられます)'); ctx.openWizard(); }
-  log.ok('準備ができました。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter インストール / Ctrl/Cmd+P ファイルへ移動');
+  if (!(F.kind in ctx.record)) log.warn(`フィールド「${F.kind}」(プラグイン / カスタマイズ)が無いので、プラグインとして開きました`);
+  log.ok(`準備ができました(${KIND_LABEL})。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter ${kind === 'plugin' ? 'インストール' : 'アプリに反映'} / Ctrl/Cmd+P ファイルへ移動`);
   if (!canInstall()) log.warn(`${location.hostname} は INSTALL_HOSTS に無いので、インストールはできません(パッケージとダウンロードはできます)`);
   // package.json の通りに node_modules をそろえる(2回目からはブラウザのキャッシュから)
   ide.run(() => ctx.npmRestore({ quiet: true }));
