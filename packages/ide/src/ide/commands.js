@@ -40,7 +40,7 @@ export function commandsFor(ctx) {
         return ctx.npmRestore();
       },
     },
-    import: { help: 'zip を取り込む(プラグインの zip も可)', run: () => ctx.importZip() },
+    import: { help: 'zip / tar.gz を取り込む(プラグインの zip も可)', run: () => ctx.importZip() },
     export: { help: 'ソースを zip で書き出す', run: () => ctx.exportZip() },
     target: { usage: 'target [アプリID]', help: '反映先のアプリを設定(引数なしで外す)', run: ([id]) => ctx.setTargetApp(id ?? '') },
     app: { exclusive: false, help: '反映先のアプリを開く', run: () => { const a = ctx.targetApp(); return a ? window.open(`/k/${a}/`, '_blank') : log.warn('反映先のアプリが未設定です(target <id>)'); } },

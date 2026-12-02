@@ -28,7 +28,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 |---|---|---|
 | kind | ラジオボタン | 「プラグイン」/「カスタマイズ」。IDE はこれに合わせた画面だけを出す |
 | name | 文字列(1行) | プロジェクト名。保存するファイルの名前にも使う |
-| source_zip | 添付ファイル | ソース一式の zip(保存のたびに置き換え。node_modules は入れない) |
+| source_zip | 添付ファイル | ソース一式の zip(保存のたびに置き換え。node_modules は入れない)。移行用に .tar / .tar.gz が入っていても読める(次の保存で zip になる) |
 | archive | 添付ファイル | できあがり。プラグインの zip / カスタマイズの JS・CSS |
 | target_app | 数値 | 反映先のアプリ(任意) |
 | plugin_id | 文字列(1行) | プラグインID(プラグインのとき) |
@@ -85,6 +85,7 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 
 - kintone の型(@kintone/dts-gen)と、package.json の依存の型が最初から効く。プロジェクトに `tsconfig.json` があれば、その compilerOptions も使う
 - `.vue` / `.svelte` も型・補完・ホバー・定義へ移動が効く(Volar)。`.yaml` は文法チェックと整形
+- `import` かエディタへのドロップで zip / .tar / .tar.gz(.tgz)を取り込める。フォルダごと固めたものは、そのフォルダを根にする
 - 右クリックで、名前の変更(その場で)・複製・削除・ダウンロード(フォルダは zip)・保存した内容との比較
 - Ctrl/Cmd+P でファイルへ移動、状態バーの ◐ で配色テーマ
 - 画面は Shadow DOM の中にあるので、ほかのカスタマイズの CSS の影響を受けない

@@ -1,7 +1,7 @@
 // IDE が持つ状態。ファイルは path → text の Map(バイナリは "base64:...")
 // レコードには、ソース一式を zip にして添付ファイルのフィールドに保存する。
 import { F } from '../config.js';
-import { unzipSync } from 'fflate';
+import { readArchive, archiveRoot } from '../util/archive.js';
 import { downloadFile } from '../kintone/api.js';
 import { fromBytes, toBytes, isBinary } from '../util/bytes.js';
 import { normalize, isVendor } from '../util/path.js';
@@ -10,13 +10,16 @@ export async function readSources(record) {
   const files = new Map(), dirs = new Set();
   const f = record[F.source]?.value?.[0];
   if (f) {
-    const entries = unzipSync(await downloadFile(f.fileKey));
+    // 保存は zip。移行用に tar / tar.gz も読める(次に保存すると zip になる)
+    const entries = readArchive(await downloadFile(f.fileKey), f.name);
+    const root = /\.zip$/i.test(f.name) ? '' : archiveRoot(Object.keys(entries));
     for (const [raw, bytes] of Object.entries(entries)) {
-      const p = normalize(raw);
+      if (!raw.startsWith(root) || /(^|\/)\._|(^|\/)\.DS_Store$|^__MACOSX\//.test(raw)) continue;
+      const p = normalize(raw.slice(root.length));
       if (!p || isVendor(p)) continue;
       if (raw.endsWith('/')) dirs.add(p); else files.set(p, fromBytes(bytes));
     }
-    return { files, dirs, from: 'zip', name: f.name };
+    return { files, dirs, from: /\.zip$/i.test(f.name) ? 'zip' : 'archive', name: f.name };
   }
   return { files, dirs, from: 'empty' };
 }

@@ -178,6 +178,7 @@ async function start() {
   const first = ['src/desktop.ts', 'src/desktop.js', 'manifest.json'].find((p) => vfs.isFile(p)) || ctx.state.sourcePaths()[0];
   if (first) ide.open(first);
   if (!(F.kind in ctx.record)) log.warn(`フィールド「${F.kind}」(プラグイン / カスタマイズ)が無いので、プラグインとして開きました`);
+  if (sources.from === 'archive') log.info(`${sources.name} を読み込みました。次に保存すると zip で保存し直します`);
   log.ok(`準備ができました(${KIND_LABEL})。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter ${kind === 'plugin' ? 'インストール' : 'アプリに反映'} / Ctrl/Cmd+P ファイルへ移動`);
   if (!canInstall()) log.warn(`${location.hostname} は INSTALL_HOSTS に無いので、インストールはできません(パッケージとダウンロードはできます)`);
   // package.json の通りに node_modules をそろえる(2回目からはブラウザのキャッシュから)

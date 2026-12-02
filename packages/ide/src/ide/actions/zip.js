@@ -1,5 +1,6 @@
 // zip の取り込み・書き出し・ドラッグ&ドロップ
-import { zipSync, unzipSync } from 'fflate';
+import { zipSync } from 'fflate';
+import { readArchive, archiveRoot, isArchiveName, ARCHIVE_ACCEPT } from '../../util/archive.js';
 import { unpack } from 'kintone-plugin-web-signer';
 import { fromBytes, toBytes } from '../../util/bytes.js';
 import { downloadBlob, pickFile } from '../../util/dom.js';
@@ -9,16 +10,15 @@ export function setupZip(ctx) {
   const { state, log } = ctx;
 
   async function importZipBytes(bytes, name) {
-    const unpacked = await unpack(bytes).catch(() => null);
+    const unpacked = /\.zip$/i.test(name) || !/\.(tar|tgz|gz)$/i.test(name) ? await unpack(bytes).catch(() => null) : null;
     let entries;
     if (unpacked) {
       log.info(`${name} はプラグインです(署名 ${unpacked.verified ? 'OK' : 'NG'}, ID ${unpacked.id})。中身を取り込みます`);
       entries = unpacked.contents;
-    } else entries = unzipSync(bytes);
-    const paths = Object.keys(entries).filter((p) => !p.endsWith('/') && !p.startsWith('__MACOSX/') && !/(^|\/)\.DS_Store$/.test(p) && !/\.ppk$/.test(p));
-    // フォルダごと固めた zip("my-plugin/manifest.json")なら、そのフォルダを根にする
-    const mf = paths.filter((p) => /(^|\/)manifest\.json$/.test(p) && !p.includes('node_modules/')).sort((a, b) => a.length - b.length)[0];
-    const root = mf ? mf.slice(0, -'manifest.json'.length) : '';
+    } else entries = readArchive(bytes, name);
+    const paths = Object.keys(entries).filter((p) => !p.endsWith('/') && !p.startsWith('__MACOSX/') && !/(^|\/)\.DS_Store$/.test(p) && !/(^|\/)\._/.test(p) && !/\.ppk$/.test(p));
+    // フォルダごと固めたもの("my-plugin/manifest.json" など)なら、そのフォルダを根にする
+    const root = archiveRoot(paths);
     const list = paths.filter((p) => p.startsWith(root)).map((p) => [normalize(p.slice(root.length)), entries[p]])
       .filter(([p]) => !isVendor(p)).map(([p, b]) => [p, fromBytes(b)]);
     if (!list.length) throw new Error('取り込めるファイルがありませんでした');
@@ -30,7 +30,7 @@ export function setupZip(ctx) {
     if (list.some(([p]) => p === 'package.json')) await ctx.npmRestore();
   }
   async function importZip() {
-    const file = await pickFile('.zip');
+    const file = await pickFile(ARCHIVE_ACCEPT);
     if (file) await importZipBytes(new Uint8Array(await file.arrayBuffer()), file.name);
   }
   async function exportZip() {
@@ -48,7 +48,7 @@ export function setupZip(ctx) {
     if (!f) return;
     e.preventDefault(); e.stopPropagation();
     ctx.run(async () => {
-      if (/\.zip$/i.test(f.name)) await importZipBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+      if (isArchiveName(f.name)) await importZipBytes(new Uint8Array(await f.arrayBuffer()), f.name);
       else await ctx.uploadFiles(ctx.current && !isVendor(ctx.current) ? dirname(ctx.current) : '', [...e.dataTransfer.files]);
     });
   }, true);
