@@ -40,7 +40,7 @@ export function setupRelease(ctx) {
   }
   async function buildAndPack({ skipSave = false, prod } = {}) {
     if (!isPlugin()) throw new Error('カスタマイズにはパッケージがありません(build / download / install を使ってください)');
-    if (!skipSave && state.dirty().length) await ctx.save();
+    if (!skipSave && state.dirty().length) await ctx.save({ install: false });
     const { manifest, contentsZip } = await buildOnly({ prod });
     const { ppk, isNew } = await getKey();
     const { plugin, id } = await pack(contentsZip, ppk);
@@ -57,7 +57,7 @@ export function setupRelease(ctx) {
   // ---- カスタマイズ ----
   /** ビルドした JS / CSS を、できあがりのフィールドに置く */
   async function buildAndStore({ skipSave = false, prod } = {}) {
-    if (!skipSave && state.dirty().length) await ctx.save();
+    if (!skipSave && state.dirty().length) await ctx.save({ install: false });
     const r = await buildOnly({ prod });
     const value = [];
     for (const [name, bytes] of r.outputs) value.push({ fileKey: await uploadFile(bytes, `${fileBase()}-${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript') });

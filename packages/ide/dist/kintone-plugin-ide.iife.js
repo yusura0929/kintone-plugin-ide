@@ -1570,7 +1570,7 @@ __sfc__.__scopeId = "data-v-${id}";`;
         }
       }, 500);
     }
-    async function save() {
+    async function save({ install: install2 = true } = {}) {
       if (ctx.settings.format) await ctx.formatFiles(state.sourcePaths());
       if (!(F.source in ctx.record)) throw new Error(`添付ファイルのフィールド「${F.source}」がありません(ソースの zip を保存する場所です)`);
       const zip = await state.toZip();
@@ -1582,7 +1582,7 @@ __sfc__.__scopeId = "data-v-${id}";`;
       ctx.record = await ctx.loadRecord();
       ctx.refreshStatus();
       log.ok(`保存しました: ${name} (${state.sourcePaths().length} ファイル, ${kb(zip.length)}。node_modules は入れません)`);
-      if (ctx.settings.watch && canInstall()) await ctx.buildAndInstall({ skipSave: true });
+      if (install2 && ctx.settings.watch && canInstall()) await ctx.buildAndInstall({ skipSave: true });
     }
     async function restoreDraft() {
       try {
@@ -2098,7 +2098,7 @@ ${location.hostname}` } });
     }
     async function buildAndPack({ skipSave = false, prod } = {}) {
       if (!isPlugin()) throw new Error("カスタマイズにはパッケージがありません(build / download / install を使ってください)");
-      if (!skipSave && state.dirty().length) await ctx.save();
+      if (!skipSave && state.dirty().length) await ctx.save({ install: false });
       const { manifest, contentsZip } = await buildOnly({ prod });
       const { ppk, isNew } = await getKey();
       const { plugin, id } = await pack(contentsZip, ppk);
@@ -2112,7 +2112,7 @@ ${location.hostname}` } });
       return { plugin, id, zipName, manifest };
     }
     async function buildAndStore({ skipSave = false, prod } = {}) {
-      if (!skipSave && state.dirty().length) await ctx.save();
+      if (!skipSave && state.dirty().length) await ctx.save({ install: false });
       const r = await buildOnly({ prod });
       const value = [];
       for (const [name, bytes2] of r.outputs) value.push({ fileKey: await uploadFile(bytes2, `${fileBase()}-${name}`, name.endsWith(".css") ? "text/css" : "text/javascript") });
