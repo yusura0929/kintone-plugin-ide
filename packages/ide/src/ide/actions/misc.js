@@ -1,4 +1,4 @@
-// バージョン・検索・プラグイン管理・テスト用アプリ・履歴
+// バージョン・検索・プラグイン管理・反映先のアプリ・履歴
 import { F } from '../../config.js';
 import { api } from '../../kintone/api.js';
 import { readPackageJson } from '../../npm/registry.js';
@@ -40,18 +40,19 @@ export function setupMisc(ctx) {
     await api('/k/v1/plugin.json', 'DELETE', { id });
     log.ok('アンインストールしました');
   }
-  async function setTestApp(n) {
-    const app = Number(n);
-    if (!app) throw new Error('testapp <アプリID>');
-    await api('/k/v1/record.json', 'PUT', { app: appId, id: recordId, record: { [F.testApp]: { value: String(app) } } });
+  async function setTargetApp(n) {
+    const app = n === '' || n == null ? null : Number(n);
+    if (app !== null && !app) throw new Error('target <アプリID>');
+    if (!(F.targetApp in ctx.record)) throw new Error(`フィールド「${F.targetApp}」がありません`);
+    await api('/k/v1/record.json', 'PUT', { app: appId, id: recordId, record: { [F.targetApp]: { value: app ? String(app) : '' } } });
     ctx.record = await ctx.loadRecord();
     ctx.updateStatus();
-    log.ok(`テスト用アプリを #${app} にしました  /k/${app}/`);
+    log.ok(app ? `反映先のアプリを #${app} にしました  /k/${app}/` : '反映先のアプリを外しました');
   }
   async function history() {
     const { comments } = await api('/k/v1/record/comments.json', 'GET', { app: appId, record: recordId, order: 'desc', limit: 10 });
     if (!comments.length) log.info('履歴はまだありません');
     for (const c of comments) log.plain(`${new Date(c.createdAt).toLocaleString()}  ${c.text.split('\n')[0]}`);
   }
-  Object.assign(ctx, { bumpVersion, pluginList, pluginApps, pluginUninstall, setTestApp, history });
+  Object.assign(ctx, { bumpVersion, pluginList, pluginApps, pluginUninstall, setTargetApp, history });
 }

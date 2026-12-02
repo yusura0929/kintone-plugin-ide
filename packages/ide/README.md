@@ -10,7 +10,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 
 ```js
 (async () => {
-  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.6.0');
+  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.7.0');
   setup({
     installHosts: ['example.cybozu.com'], // インストールしてよい環境
     // fields: { source: 'source_zip', key: 'private_key' }, // フィールドコードを変えたとき
@@ -18,35 +18,41 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 })();
 ```
 
-- バージョンは必ず固定して読む(`@0.6.0`)。範囲で読むと、公開のたびに動きが変わる
-- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.6.0/+esm`
+- バージョンは必ず固定して読む(`@0.7.0`)。範囲で読むと、公開のたびに動きが変わる
+- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.7.0/+esm`
 - 1ファイル版: `dist/kintone-plugin-ide.iife.js` を入れて、別のファイルで `KintonePluginIDE.setup({ ... })`
 
 ## アプリに要るフィールド
 
 | コード(既定) | 種類 | 中身 |
 |---|---|---|
+| kind | ラジオボタン | 「プラグイン」/「カスタマイズ」。IDE はこれに合わせた画面だけを出す |
+| name | 文字列(1行) | プロジェクト名。保存するファイルの名前にも使う |
 | source_zip | 添付ファイル | ソース一式の zip(保存のたびに置き換え。node_modules は入れない) |
-| private_key | 添付ファイル | 秘密鍵(.ppk)。空なら最初のパッケージで作る。閲覧権限を絞ること |
-| plugin_zip | 添付ファイル | 最後に作ったプラグイン |
-| plugin_id | 文字列(1行) | プラグインID |
-| test_app | 数値 | 反映先のアプリ(任意) |
+| archive | 添付ファイル | できあがり。プラグインの zip / カスタマイズの JS・CSS |
+| target_app | 数値 | 反映先のアプリ(任意) |
+| plugin_id | 文字列(1行) | プラグインID(プラグインのとき) |
+| private_key | 添付ファイル | 秘密鍵(.ppk)。空なら最初のパッケージで作る。閲覧権限を絞ること(プラグインのとき) |
 
-## プラグイン開発の補助
+空のレコードを開くと、最小限のファイルだけを置く(プラグイン: manifest.json・src/desktop.ts・頭文字のアイコン、カスタマイズ: customize.json・src/desktop.ts)。サンプルは `sample` で入れられる。
 
-- **新しいプラグイン**(空のレコードを開いた時 / `new`): 名前、ひな形(TypeScript / Svelte 5 / Vue 3 / JavaScript)、設定画面の有無、モバイル対応、アイコンを選んで作る
-- **プラグインの設定**(上のボタン / `settings`): 名前・説明・ホームページ(日英中など)、バージョン、アイコン、反映のしかた、テスト用アプリ、manifest の desktop / mobile のファイルを、フォームで変える
+## プラグイン
+
+- **プラグインの設定**(上のボタン / `settings`): 名前・説明・ホームページ(日英中など)、バージョン、アイコン、反映先のアプリ、manifest の desktop / mobile のファイルを、フォームで変える
 - **アイコン作成**: アイコン集(Iconify: Material Symbols / MDI / Lucide など)から検索 / 文字 / 画像から。背景色・形・余白を選んで 128×128 の PNG にする
 - **設定画面の自動生成**: 設定項目(文字・数値・チェック・選択肢・フィールド(1つ / 複数)・色)を並べると、`html/config.html` と `src/config.ts`(フォーム・必須チェック・保存)、`src/settings.ts`(型付きの `loadSettings(kintone.$PLUGIN_ID)`)を作る。手で直したファイルは上書きしない
+- **インストール**: 署名してインストールし、反映先のアプリに追加して更新する。`plugin config` で、そのアプリでの設定画面を開く
+
+## カスタマイズ
+
+- **カスタマイズの設定**(上のボタン / `settings`): 入口のファイル(`customize.json`)と反映先のアプリ。manifest.json は要らない
+- 入口ごとに JS / CSS を1つずつ作る(npm のパッケージも入る)。URL はそのまま読み込む
+- **アプリに反映**: 反映先のアプリの「JavaScript / CSSでカスタマイズ」に入れて更新する。ほかのファイルや URL は残す(前に置く)
+
+## どちらでも
+
 - **フィールドの型**(`fields [アプリID]`): アプリのフォームから `src/fields.ts`(`AppRecord` 型と `FIELDS` 定数)を作る
-- `plugin config`: テスト用アプリで、このプラグインの設定画面を開く
-
-## 反映のしかた
-
-状態バーのボタン(またはターミナルの `target plugin` / `target customize`)で、レコードごとに選ぶ。
-
-- **プラグイン**: 署名してインストールし、テスト用アプリに追加して反映する
-- **JS/CSS カスタマイズ**: テスト用アプリの「JavaScript / CSSでカスタマイズ」に、ビルドした JS / CSS を直接入れて反映する。アプリにある、ほかのファイルや URL はそのまま残す(前に置く)。設定画面(config)は使えない
+- できあがり(プラグインの zip / カスタマイズの JS・CSS)は archive に、ソースは source_zip に、プロジェクト名をつけて保存する
 
 ## 画面を使わない部品
 

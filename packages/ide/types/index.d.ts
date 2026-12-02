@@ -1,14 +1,18 @@
 export interface FieldCodes {
+  /** ラジオボタン: プラグイン / カスタマイズ(既定: kind。選択肢の文字は kind オプションで変えられる) */
+  kind?: string;
+  /** 文字列(1行): プロジェクト名。ファイル名にも使う(既定: name) */
+  name?: string;
   /** 添付ファイル: ソース一式の zip(既定: source_zip) */
   source?: string;
-  /** 添付ファイル: 秘密鍵 .ppk(既定: private_key) */
-  key?: string;
-  /** 添付ファイル: 作ったプラグイン(既定: plugin_zip) */
-  zip?: string;
+  /** 添付ファイル: できあがり。プラグインの zip / カスタマイズの JS・CSS(既定: archive) */
+  archive?: string;
   /** 文字列(1行): プラグインID(既定: plugin_id) */
   id?: string;
-  /** 数値: テスト用アプリのID(既定: test_app) */
-  testApp?: string;
+  /** 添付ファイル: 秘密鍵 .ppk(既定: private_key) */
+  key?: string;
+  /** 数値: 反映先のアプリのID。任意(既定: target_app) */
+  targetApp?: string;
 }
 
 export interface SetupOptions {
@@ -16,6 +20,8 @@ export interface SetupOptions {
   installHosts?: string[];
   /** アプリのフィールドコード */
   fields?: FieldCodes;
+  /** kind のラジオボタンの選択肢の文字(既定: { plugin: 'プラグイン', customize: 'カスタマイズ' }) */
+  kind?: { plugin?: string; customize?: string };
   /** 外部ライブラリの URL を差し替える(社内に置いたものを使う場合など) */
   cdn?: Record<string, unknown>;
 }

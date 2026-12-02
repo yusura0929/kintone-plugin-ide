@@ -3,13 +3,14 @@
 //   - 新しいプラグイン: 名前とテンプレートを選んで作る
 import { h, field, input, select, button } from './ui.js';
 import { iconMaker, DEFAULT_ICON } from './icon.js';
-import { TEMPLATES, newProject } from './templates.js';
+import { CUSTOMIZE_JSON, readCustomize } from '../build/build.js';
 import { ITEM_TYPES, SCHEMA_PATH, normalizeSchema, generateConfigFiles, applyConfigToManifest } from './configgen.js';
 import { fetchFields, fieldsTs, listFields } from './fields.js';
 
 const LANGS = [['ja', '日本語'], ['en', '英語'], ['zh', '中国語(簡体)'], ['zh-TW', '中国語(繁体)'], ['es', 'スペイン語']];
 const FIELD_TYPES = ['SINGLE_LINE_TEXT', 'MULTI_LINE_TEXT', 'RICH_TEXT', 'NUMBER', 'CALC', 'DATE', 'TIME', 'DATETIME', 'LINK', 'DROP_DOWN', 'RADIO_BUTTON', 'CHECK_BOX', 'MULTI_SELECT', 'USER_SELECT', 'ORGANIZATION_SELECT', 'GROUP_SELECT', 'FILE', 'RECORD_NUMBER', 'SUBTABLE'];
 const json = (o) => JSON.stringify(o, null, 2) + '\n';
+const link = (href, text) => h('a', { href, target: '_blank', style: { color: 'var(--wik-accent)' } }, text);
 
 export function setupPluginViews(ctx) {
   const { ide } = ctx;
@@ -23,7 +24,19 @@ export function setupPluginViews(ctx) {
 
   // ---------------- プラグインの設定 ----------------
   function openSettings() {
-    ide.openView({ id: 'plugin-settings', title: 'プラグインの設定', render: renderSettings });
+    if (ctx.kind() === 'customize') ide.openView({ id: 'customize-settings', title: 'カスタマイズの設定', render: renderCustomize });
+    else ide.openView({ id: 'plugin-settings', title: 'プラグインの設定', render: renderSettings });
+  }
+  // 反映先のアプリ(プラグインもカスタマイズも)
+  function targetAppField(hint) {
+    const a = ctx.targetApp();
+    const app = input(String(a || ''), { type: 'number', style: { width: '120px' }, placeholder: 'アプリID(任意)' });
+    const pid = ctx.pluginIdValue();
+    return field('反映先のアプリ', hint, h('div', { className: 'row' }, app, button('保存', () => ide.run(() => ctx.setTargetApp(app.value)))),
+      h('div', { className: 'row', style: { marginTop: '6px' } },
+        a ? link(`/k/${a}/`, 'アプリを開く') : null,
+        a ? link(`/k/admin/app/flow?app=${a}`, 'アプリの設定を開く') : null,
+        a && pid && ctx.kind() === 'plugin' ? link(`/k/admin/app/${a}/plugin/config?pluginId=${pid}`, 'プラグインの設定画面を開く') : null));
   }
   function renderSettings(root) {
     let lastManifest = null, lastSchema = null;
@@ -35,7 +48,7 @@ export function setupPluginViews(ctx) {
       lastSchema = vfs.readText(SCHEMA_PATH) ?? null;
       if (!m) {
         root.replaceChildren(h('div', { className: 'wik-form' }, h('h2', {}, 'プラグインの設定'), h('p', { className: 'err' }, 'manifest.json が無いか、JSON として読めません'),
-          button('新しいプラグインを作る', () => openWizard(), { primary: true })));
+        ));
         return;
       }
       const save = (fn) => {
@@ -92,19 +105,6 @@ export function setupPluginViews(ctx) {
         } else makerBox.style.display = 'none';
       });
 
-      // 反映
-      const target = ctx.getTarget();
-      const radio = (v, label, desc) => h('label', { className: 'row', style: { margin: '4px 0', cursor: 'pointer' } },
-        h('input', { type: 'radio', name: 'kpi-target', checked: target === v, onchange: () => { ctx.setTarget(v); } }), h('b', {}, label), h('span', { className: 'desc', style: { margin: 0 } }, desc));
-      const app = input(String(ctx.testApp() || ''), { type: 'number', style: { width: '120px' }, placeholder: 'アプリID' });
-      const pid = ctx.pluginIdValue();
-      const links = h('div', { className: 'row', style: { marginTop: '6px' } },
-        button('保存', () => ide.run(() => ctx.setTestApp(app.value))),
-        ctx.testApp() ? h('a', { href: `/k/${ctx.testApp()}/`, target: '_blank', style: { color: 'var(--wik-accent)' } }, 'アプリを開く') : null,
-        ctx.testApp() && pid ? h('a', { href: `/k/admin/app/${ctx.testApp()}/plugin/config?pluginId=${pid}`, target: '_blank', style: { color: 'var(--wik-accent)' } }, 'プラグインの設定画面を開く') : null,
-        ctx.testApp() ? h('a', { href: `/k/admin/app/flow?app=${ctx.testApp()}`, target: '_blank', style: { color: 'var(--wik-accent)' } }, 'アプリの設定を開く') : null,
-      );
-
       // ファイル
       const list = (where, kind) => {
         const ta = h('textarea', { rows: 2, value: (m[where]?.[kind] || []).join('\n'), style: { fontFamily: 'ui-monospace, monospace', fontSize: '12px' } });
@@ -125,15 +125,12 @@ export function setupPluginViews(ctx) {
         ...homes,
         h('h3', {}, 'アイコン'),
         field('アイコン', `${m.icon || '(未設定)'}・一覧では 56×56 くらいで出る`, h('div', { className: 'row' }, preview, openMaker), makerBox),
-        h('h3', {}, '反映のしかた'),
-        field('反映先', null,
-          radio('plugin', 'プラグイン', '署名してインストールし、テスト用アプリに追加する'),
-          radio('customize', 'JS/CSS カスタマイズ', 'テスト用アプリのカスタマイズに直接入れる(設定画面は使えない)')),
-        field('テスト用アプリ', 'インストールしたプラグインを追加する / カスタマイズを入れるアプリ', h('div', { className: 'row' }, app), links),
+        h('h3', {}, '反映'),
+        targetAppField('インストールしたあと、このアプリに追加して更新する'),
         h('h3', {}, '設定画面'),
         schemaEditor(m, save),
         h('h3', {}, '型'),
-        field('フィールドの型', 'テスト用アプリのフォームから src/fields.ts を作る(レコードの型とフィールドコードの定数)',
+        field('フィールドの型', '反映先のアプリのフォームから src/fields.ts を作る(レコードの型とフィールドコードの定数)',
           h('div', { className: 'row' }, button('作る / 作り直す', () => ide.run(() => ctx.generateFields())), h('span', { className: 'desc', style: { margin: 0 } }, 'import { FIELDS, type AppRecord } from \'./fields\''))),
         h('h3', {}, 'ファイル(manifest の desktop / mobile)'),
         field('PC の JS', '1行に1つ。URL も書ける', list('desktop', 'js')),
@@ -218,76 +215,48 @@ export function setupPluginViews(ctx) {
     return () => { off(); for (const u of urls) URL.revokeObjectURL(u); };
   }
 
-  // ---------------- 新しいプラグイン ----------------
-  function openWizard() {
-    ide.openView({ id: 'plugin-new', title: '新しいプラグイン', render: renderWizard });
-  }
-  function renderWizard(root) {
-    const o = { template: 'ts', config: true, mobile: false };
-    let iconBytes = null, iconSettings = null;
-    const nameJa = input('', { placeholder: '例: 案件の締切アラート' });
-    const nameEn = input('', { placeholder: '例: Deadline alert(空なら日本語から作る)' });
-    const descJa = h('textarea', { rows: 2, placeholder: '何をするプラグインか' });
-    const cards = h('div', { className: 'wik-cards' });
-    const drawCards = () => cards.replaceChildren(...TEMPLATES.map((t) => h('div', { className: `wik-card${o.template === t.id ? ' on' : ''}`, onclick: () => { o.template = t.id; drawCards(); } }, h('b', {}, t.name), h('small', {}, t.desc))));
-    drawCards();
-    const cfg = h('input', { type: 'checkbox', checked: o.config, onchange: () => { o.config = cfg.checked; } });
-    const mob = h('input', { type: 'checkbox', checked: o.mobile, onchange: () => { o.mobile = mob.checked; } });
-    const error = h('p', { className: 'err' });
-    const iconNote = h('span', { className: 'desc', style: { margin: 0 } }, '作らなければ、頭文字のアイコンにする');
-    const maker = iconMaker({ initial: DEFAULT_ICON, log, onApply: (bytes, s) => { iconBytes = bytes; iconSettings = s; iconNote.textContent = 'このアイコンを使います'; } });
-    const create = button('作る', async () => {
-      if (!nameJa.value.trim() && !nameEn.value.trim()) { error.textContent = '名前を入れてください'; nameJa.focus(); return; }
-      const cur = ctx.state.sourcePaths();
-      if (cur.length && !(await ide.ui.confirm('今のファイルを置き換えます', `今のファイル(${cur.length} 個)は消えます。保存するまでレコードは変わりません`, { ok: '置き換える', danger: true }))) return;
-      await ide.run(async () => {
-        const files = newProject({ ...o, nameJa: nameJa.value.trim(), nameEn: nameEn.value.trim(), descJa: descJa.value.trim() });
-        if (!iconBytes) {
-          const { drawIcon } = await import('./icon.js');
-          const canvas = document.createElement('canvas');
-          iconSettings = { ...DEFAULT_ICON, mode: 'text', text: [...(nameJa.value.trim() || nameEn.value.trim())][0] || 'P' };
-          await drawIcon(canvas, iconSettings);
-          iconBytes = await new Promise((r) => canvas.toBlob((b) => b.arrayBuffer().then((a) => r(new Uint8Array(a))), 'image/png'));
-        }
-        vfs.batch(() => {
-          for (const c of vfs.list('')) if (c.name !== 'node_modules') vfs.remove(c.path);
-          for (const [p, t] of Object.entries(files)) vfs.write(p, t);
-          vfs.write('image/icon.png', iconBytes);
-          vfs.write('.plugin-icon.json', json({ ...iconSettings, image: undefined }));
-        });
-        log.ok(`「${nameJa.value.trim() || nameEn.value.trim()}」を作りました(${TEMPLATES.find((t) => t.id === o.template).name}${o.config ? '・設定画面あり' : ''}${o.mobile ? '・モバイルあり' : ''})`);
-        await ctx.npmRestore({ quiet: true });
-      });
-      ide.closeView('plugin-new');
-      const first = ['src/desktop.ts', 'src/desktop.js'].find((p) => vfs.isFile(p));
-      if (first) ide.open(first);
-      openSettings();
-    }, { primary: true });
-
-    root.replaceChildren(h('div', { className: 'wik-form' },
-      h('h2', {}, '新しいプラグイン'),
-      h('p', { className: 'desc' }, '名前とひな形を選んで作ります。あとから「プラグインの設定」でいつでも変えられます'),
-      h('h3', {}, '名前'),
-      field('名前(日本語)', '一覧に出る名前', nameJa),
-      field('名前(英語)', null, nameEn),
-      field('説明', null, descJa),
-      h('h3', {}, 'ひな形'),
-      cards,
-      field('設定画面', 'アプリごとに設定を変えられるようにする', h('label', { className: 'row' }, cfg, '作る')),
-      field('モバイル', 'kintone モバイル用の JS も作る', h('label', { className: 'row' }, mob, '作る')),
-      h('h3', {}, 'アイコン'),
-      iconNote,
-      maker,
-      error,
-      h('div', { className: 'row', style: { marginTop: '16px' } }, create),
-    ));
-    setTimeout(() => nameJa.focus(), 50);
+  // ---------------- カスタマイズの設定 ----------------
+  function renderCustomize(root) {
+    let last = null;
+    const draw = () => {
+      let cfg;
+      try { cfg = readCustomize({ has: (p) => vfs.isFile(p), get: (p) => vfs.readText(p) }); } catch (e) {
+        root.replaceChildren(h('div', { className: 'wik-form' }, h('h2', {}, 'カスタマイズの設定'), h('p', { className: 'err' }, e.message)));
+        return;
+      }
+      last = vfs.readText(CUSTOMIZE_JSON) ?? null;
+      const save = () => { const t = json(cfg); last = t; vfs.write(CUSTOMIZE_JSON, t); };
+      const list = (where, kind, hint) => {
+        const ta = h('textarea', { rows: 3, value: cfg[where][kind].join('\n'), style: { fontFamily: 'ui-monospace, monospace', fontSize: '12px' } });
+        ta.addEventListener('change', () => { cfg[where][kind] = ta.value.split('\n').map((x) => x.trim()).filter(Boolean); save(); });
+        return field(`${where === 'desktop' ? 'PC' : 'モバイル'}の ${kind.toUpperCase()}`, hint, ta);
+      };
+      root.replaceChildren(h('div', { className: 'wik-form' },
+        h('h2', {}, 'カスタマイズの設定'),
+        h('p', { className: 'desc' }, `入口のファイルを並べると、それぞれ1つの ${'JS / CSS'} にまとめて(npm のパッケージも入れて)アプリに入れます。${CUSTOMIZE_JSON} に入ります`),
+        h('h3', {}, '入口'),
+        list('desktop', 'js', '1行に1つ。src/desktop.ts など。URL も書ける(そのまま読み込む)'),
+        list('desktop', 'css', 'src/desktop.css / .scss / .less など'),
+        list('mobile', 'js', null),
+        list('mobile', 'css', null),
+        h('h3', {}, '反映'),
+        targetAppField('この アプリの「JavaScript / CSSでカスタマイズ」に入れる。ほかのファイルや URL は残す'),
+        h('h3', {}, '型'),
+        field('フィールドの型', '反映先のアプリのフォームから src/fields.ts を作る(レコードの型とフィールドコードの定数)',
+          h('div', { className: 'row' }, button('作る / 作り直す', () => ide.run(() => ctx.generateFields())), h('span', { className: 'desc', style: { margin: 0 } }, 'import { FIELDS, type AppRecord } from \'./fields\''))),
+      ));
+    };
+    draw();
+    const off = vfs.onChange((changes) => {
+      if (changes.some((c) => c.path === CUSTOMIZE_JSON && (vfs.readText(CUSTOMIZE_JSON) ?? null) !== last) && !root.getRootNode().activeElement?.closest?.('.wik-view')) draw();
+    });
+    return off;
   }
 
   // ---------------- フィールドの型 ----------------
   async function generateFields(appArg) {
-    const app = Number(appArg) || ctx.testApp();
-    if (!app) throw new Error('アプリがありません。テスト用アプリを設定するか、fields <アプリID>');
+    const app = Number(appArg) || ctx.targetApp();
+    if (!app) throw new Error('アプリがありません。反映先のアプリを設定するか、fields <アプリID>');
     const info = await fetchFields(app);
     const text = fieldsTs(app, info);
     vfs.write('src/fields.ts', text);
@@ -295,5 +264,5 @@ export function setupPluginViews(ctx) {
     ide.open('src/fields.ts', { pinned: false });
   }
 
-  Object.assign(ctx, { openSettings, openWizard, generateFields });
+  Object.assign(ctx, { openSettings, generateFields });
 }

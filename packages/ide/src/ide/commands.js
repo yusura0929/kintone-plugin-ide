@@ -1,4 +1,4 @@
-// ターミナルのコマンド(kintone のプラグイン開発用)。ls / cat / open / touch / mkdir / rm / mv / cp / grep / format / diff / help / clear は web-ide-kit にある
+// ターミナルのコマンド(kintone 用)。ls / cat / open / touch / mkdir / rm / mv / cp / grep / format / diff / theme / help / clear は web-ide-kit にある
 import { downloadBlob } from '../util/dom.js';
 import { normalize } from '../util/path.js';
 import { saveSettings } from '../util/settings.js';
@@ -6,7 +6,9 @@ import { SAMPLES } from './sample.js';
 
 export function commandsFor(ctx) {
   const { log, settings } = ctx;
-  return {
+  const plugin = ctx.kind() === 'plugin';
+  const pluginOnly = (name) => () => log.warn(`${name} はプラグインのときだけ使えます`);
+  const cmds = {
     npm: {
       usage: 'npm <install|uninstall|ls|outdated|view> …',
       help: 'node_modules に入れて package.json に固定。引数なしの install で package.json の通りにそろえる',
@@ -20,18 +22,9 @@ export function commandsFor(ctx) {
       },
     },
     build: { usage: 'build [--prod]', help: 'ビルドだけ(Ctrl/Cmd+B)', run: (_, { flags }) => ctx.buildOnly({ prod: flags.includes('--prod') || settings.prod }) },
-    pack: { help: 'ビルドしてパッケージ(レコードに保存)', run: () => ctx.buildAndPack() },
-    install: { help: '保存 → ビルド → 反映(Ctrl/Cmd+Enter)。反映のしかたは target で選ぶ', run: () => ctx.buildAndInstall() },
-    target: {
-      exclusive: false, usage: 'target <plugin|customize>', help: 'プラグインとしてインストール / テスト用アプリの JS・CSS カスタマイズに直接入れる',
-      run: ([t]) => {
-        if (t !== 'plugin' && t !== 'customize') return log.info(`今は ${ctx.getTarget()} です(target plugin / target customize)`);
-        ctx.setTarget(t);
-      },
-    },
-    download: { usage: 'download [path]', help: '引数なし: プラグインの zip / パスを渡すとそのファイル(フォルダは zip)', run: async ([p]) => { if (p) return ctx.ide.download(normalize(p)); const r = await ctx.buildAndPack(); downloadBlob(r.plugin, r.zipName); } },
+    install: { help: plugin ? '保存 → ビルド → パッケージ → インストール → 反映先のアプリに追加(Ctrl/Cmd+Enter)' : '保存 → ビルド → 反映先のアプリのカスタマイズに入れる(Ctrl/Cmd+Enter)', run: () => ctx.buildAndInstall() },
+    download: { usage: 'download [path]', help: `引数なし: ${plugin ? 'プラグインの zip' : 'JS / CSS をまとめた zip'} / パスを渡すとそのファイル(フォルダは zip)`, run: async ([p]) => { if (p) return ctx.ide.download(normalize(p)); const r = await ctx.downloadable(); downloadBlob(r.bytes, r.name); } },
     check: { help: '型チェック', run: () => ctx.typecheck() },
-    version: { usage: 'version <patch|minor|major|x.y.z>', help: 'manifest.json と package.json のバージョンを上げる', run: ([k]) => ctx.bumpVersion(k || 'patch') },
     upload: { exclusive: false, usage: 'upload [dir]', help: '画像などのファイルをアップロード', run: ([d]) => ctx.pickAndUpload(d ? normalize(d) : '') },
     sample: {
       usage: `sample <${Object.keys(SAMPLES).join('|')}>`, help: 'サンプルに入れ替える',
@@ -49,23 +42,9 @@ export function commandsFor(ctx) {
     },
     import: { help: 'zip を取り込む(プラグインの zip も可)', run: () => ctx.importZip() },
     export: { help: 'ソースを zip で書き出す', run: () => ctx.exportZip() },
-    testapp: { usage: 'testapp <id>', help: 'テスト用アプリを設定', run: ([id]) => ctx.setTestApp(id) },
-    app: { exclusive: false, help: 'テスト用アプリを開く', run: () => { const a = ctx.testApp(); return a ? window.open(`/k/${a}/`, '_blank') : log.warn('テスト用アプリが未設定です(testapp <id>)'); } },
-    plugin: {
-      usage: 'plugin <ls|apps|rm|config>', help: 'インストール済み一覧 / 追加しているアプリ / アンインストール / テスト用アプリでの設定画面を開く',
-      run: ([sub]) => {
-        if (['ls', 'list'].includes(sub)) return ctx.pluginList();
-        if (sub === 'apps') return ctx.pluginApps();
-        if (['rm', 'uninstall'].includes(sub)) return ctx.pluginUninstall();
-        if (sub === 'config') {
-          const a = ctx.testApp(), id = ctx.pluginIdValue();
-          if (!a || !id) return log.warn('テスト用アプリとプラグインIDが要ります(一度インストールしてから)');
-          return window.open(`/k/admin/app/${a}/plugin/config?pluginId=${id}`, '_blank');
-        }
-        return log.error('plugin ls / plugin apps / plugin rm / plugin config');
-      },
-    },
-    history: { help: 'インストールの履歴(レコードのコメント)', run: () => ctx.history() },
+    target: { usage: 'target [アプリID]', help: '反映先のアプリを設定(引数なしで外す)', run: ([id]) => ctx.setTargetApp(id ?? '') },
+    app: { exclusive: false, help: '反映先のアプリを開く', run: () => { const a = ctx.targetApp(); return a ? window.open(`/k/${a}/`, '_blank') : log.warn('反映先のアプリが未設定です(target <id>)'); } },
+    history: { help: '反映の履歴(レコードのコメント)', run: () => ctx.history() },
     set: {
       exclusive: false, usage: 'set <prod|typecheck|format|watch> <on|off>', help: '設定を切り替える(下のバーでも切り替えられる)',
       run: ([k, v]) => {
@@ -75,8 +54,27 @@ export function commandsFor(ctx) {
       },
     },
     save: { help: '保存(Ctrl/Cmd+S)', run: () => ctx.save() },
-    new: { exclusive: false, help: '新しいプラグインを作る(名前・ひな形・設定画面・アイコン)', run: () => ctx.openWizard() },
-    settings: { exclusive: false, help: 'プラグインの設定(名前・説明・バージョン・アイコン・反映先・設定画面の項目)', run: () => ctx.openSettings() },
+    settings: { exclusive: false, help: plugin ? 'プラグインの設定(名前・説明・バージョン・アイコン・設定画面の項目)' : 'カスタマイズの設定(入口のファイル・反映先)', run: () => ctx.openSettings() },
     fields: { usage: 'fields [アプリID]', help: 'アプリのフォームから src/fields.ts を作る(レコードの型・フィールドコード)', run: ([a]) => ctx.generateFields(a) },
+    // プラグインだけ
+    pack: { help: 'ビルドしてパッケージ(レコードに保存)', run: plugin ? () => ctx.buildAndPack() : pluginOnly('pack') },
+    version: { usage: 'version <patch|minor|major|x.y.z>', help: 'manifest.json と package.json のバージョンを上げる', run: plugin ? ([k]) => ctx.bumpVersion(k || 'patch') : pluginOnly('version') },
+    plugin: {
+      usage: 'plugin <ls|apps|rm|config>', help: 'インストール済み一覧 / 追加しているアプリ / アンインストール / 反映先のアプリでの設定画面を開く',
+      run: ([sub]) => {
+        if (!plugin) return pluginOnly('plugin')();
+        if (['ls', 'list'].includes(sub)) return ctx.pluginList();
+        if (sub === 'apps') return ctx.pluginApps();
+        if (['rm', 'uninstall'].includes(sub)) return ctx.pluginUninstall();
+        if (sub === 'config') {
+          const a = ctx.targetApp(), id = ctx.pluginIdValue();
+          if (!a || !id) return log.warn('反映先のアプリとプラグインIDが要ります(一度インストールしてから)');
+          return window.open(`/k/admin/app/${a}/plugin/config?pluginId=${id}`, '_blank');
+        }
+        return log.error('plugin ls / plugin apps / plugin rm / plugin config');
+      },
+    },
   };
+  if (!plugin) { delete cmds.pack; delete cmds.version; delete cmds.plugin; }
+  return cmds;
 }

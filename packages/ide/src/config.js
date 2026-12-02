@@ -1,13 +1,20 @@
 // 既定値。環境ごとの値は setup({ ... }) で渡す(このファイルは書き換えない)
 export const CONFIG = {
   FIELDS: {
+    kind: 'kind', // ラジオボタン: プラグイン / カスタマイズ(KIND の値)
+    name: 'name', // 文字列(1行): プロジェクト名。ファイル名にも使う
     source: 'source_zip', // 添付ファイル: ソース一式の zip(node_modules は入れない)
-    key: 'private_key', zip: 'plugin_zip', id: 'plugin_id', testApp: 'test_app',
+    archive: 'archive', // 添付ファイル: できあがり(プラグインの zip / カスタマイズの JS・CSS)
+    id: 'plugin_id', // 文字列(1行): プラグインID(プラグインのとき)
+    key: 'private_key', // 添付ファイル: 秘密鍵(プラグインのとき。閲覧権限をしぼる)
+    targetApp: 'target_app', // 数値: 反映先のアプリ(任意)
   },
+  // kind のラジオボタンの選択肢
+  KIND: { plugin: 'プラグイン', customize: 'カスタマイズ' },
   INSTALL_HOSTS: [], // インストールしてよい環境(setup の installHosts で渡す)。空ならインストールしない
   CDN: {
     // 画面(ツリー・エディタ・ターミナル)。jsDelivr の素のファイルを読む(ワーカーとフォントが隣にあるため)
-    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.2.0/dist/index.js',
+    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.3.0/dist/index.js',
     esbuild: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js',
     esbuildWasm: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm',
     validator: 'https://esm.sh/@kintone/plugin-manifest-validator@12.0.1',
@@ -41,7 +48,7 @@ function merge(target, src) {
     else target[k] = v;
   }
 }
-export function configure({ installHosts, fields, cdn } = {}) {
-  merge(CONFIG, { INSTALL_HOSTS: installHosts, FIELDS: fields, CDN: cdn });
+export function configure({ installHosts, fields, kind, cdn } = {}) {
+  merge(CONFIG, { INSTALL_HOSTS: installHosts, FIELDS: fields, KIND: kind, CDN: cdn });
   return CONFIG;
 }

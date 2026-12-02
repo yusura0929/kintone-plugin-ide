@@ -35,8 +35,7 @@ export function setupZip(ctx) {
   }
   async function exportZip() {
     const entries = {}; for (const p of state.sourcePaths()) entries[p] = toBytes(state.files.get(p));
-    const m = ctx.manifestInfo();
-    const name = `${m ? safeName(m.name) : 'plugin'}-${m ? m.version : '0'}-src.zip`;
+    const name = `${safeName(ctx.projectName()).replace(/\s+/g, '-') || 'project'}-src.zip`;
     downloadBlob(zipSync(entries, { level: 9 }), name);
     log.ok(`ソースを書き出しました: ${name}(node_modules は入れていません)`);
   }

@@ -162,3 +162,10 @@ export function iconMaker({ initial, onApply, log }) {
   sync();
   return el;
 }
+
+/** 名前の頭文字のアイコン(PNG) */
+export async function letterIcon(name) {
+  const canvas = document.createElement('canvas');
+  await drawIcon(canvas, { ...DEFAULT_ICON, mode: 'text', text: [...(name || 'P').trim()][0] || 'P' });
+  return toPng(canvas);
+}
