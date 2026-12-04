@@ -8,8 +8,8 @@ const CACHE = 'kintone-plugin-ide:cdn:v1';
 const PIN = (url) => `pin:${url}`;
 
 export class IntegrityError extends Error {
-  constructor(url, expected, actual, pinned) {
-    super(`${url} の中身が${pinned ? '前に読んだときと' : '決めておいたものと'}違うので、読み込みを止めました。${pinned ? '配信元で作り直されただけのこともあります。中身を確かめて問題なければ、ターミナルで trust ' + url + ' と打つと覚え直します' : 'CDN の中身がすり替わっている可能性があります'}`);
+  constructor(url, expected, actual, pinned, locked = false) {
+    super(`${url} の中身が${locked ? ' kpi-lock.json の記録と' : pinned ? '前に読んだときと' : '決めておいたものと'}違うので、読み込みを止めました。${pinned ? '配信元で作り直されただけのこともあります。中身を確かめて問題なければ、ターミナルで trust ' + url + ' と打つと記録し直します' : 'CDN の中身がすり替わっている可能性があります'}`);
     this.name = 'IntegrityError';
     Object.assign(this, { url, expected, actual, pinned });
   }
@@ -25,9 +25,10 @@ const inflight = new Map();
 
 /**
  * @param {string} url
- * @param {{ integrity?: string, pin?: boolean, cache?: boolean, log?: { info?(t: string): void } }} [o]
+ * @param {{ integrity?: string, pin?: boolean, cache?: boolean, lookup?: (url: string) => string|undefined, record?: (url: string, hash: string) => void }} [o]
  *   pin: integrity が無いとき、初回のハッシュを覚えて照合する(既定 true)
  *   cache: Cache Storage に置く(既定 true)
+ *   lookup / record: プロジェクトの記録(kpi-lock.json)から期待するハッシュを引く / 確かめたハッシュを書き込む
  * @returns {Promise<ArrayBuffer>}
  */
 export function fetchVerified(url, o = {}) {
@@ -36,15 +37,17 @@ export function fetchVerified(url, o = {}) {
   return inflight.get(key);
 }
 
-async function load(url, { integrity, pin = true, cache: useCache = true, log } = {}) {
-  const expected = integrity || (pin ? await idbGet(PIN(url)) : undefined);
+async function load(url, { integrity, pin = true, cache: useCache = true, lookup, record } = {}) {
+  const locked = !integrity && pin ? lookup?.(url) : undefined;
+  const pinned = integrity || locked ? undefined : pin ? await idbGet(PIN(url)) : undefined;
+  const expected = integrity || locked || pinned;
   const cache = useCache ? await openCache() : null;
   // 1. 手元に置いたもの(これも照合する)
   if (cache && expected) {
     const hit = await cache.match(url).catch(() => null);
     if (hit) {
       const buf = await hit.arrayBuffer();
-      if ((await sha384(buf)) === expected) return buf;
+      if ((await sha384(buf)) === expected) { if (!integrity && pin) record?.(url, expected); return buf; }
       await cache.delete(url).catch(() => {});
     }
   }
@@ -56,8 +59,11 @@ async function load(url, { integrity, pin = true, cache: useCache = true, log } 
   if (!res.ok) throw new Error(`${url} を読めませんでした (${res.status})`);
   const buf = await res.arrayBuffer();
   const actual = await sha384(buf);
-  if (expected && actual !== expected) throw new IntegrityError(url, expected, actual, !integrity);
-  if (!expected && pin) await idbSet(PIN(url), actual); // 初めて読んだもの: ハッシュを覚える(次からはこれと照合)
+  if (expected && actual !== expected) throw new IntegrityError(url, expected, actual, !integrity, !!locked);
+  if (!integrity && pin) {
+    if (!pinned) await idbSet(PIN(url), actual); // 初めて読んだもの: ハッシュを覚える(次からはこれと照合)
+    record?.(url, actual);
+  }
   if (cache) await cache.put(url, new Response(buf.slice(0), { headers: { 'content-type': res.headers.get('content-type') || 'application/octet-stream' } })).catch(() => {});
   return buf;
 }
@@ -93,20 +99,22 @@ export function stubTarget(text, base) {
  */
 export async function moduleTextVerified(url, o = {}) {
   // 入口は版の範囲("@5")で中身が変わるので、入口そのものは覚えない
-  const head = await fetchVerified(url, { ...o, pin: false, cache: !!o.integrity });
+  const head = await fetchVerified(url, { ...o, pin: false, cache: !!o.integrity, lookup: undefined, record: undefined });
   const text = new TextDecoder().decode(head);
   if (o.integrity) return text;
   const target = stubTarget(text, url);
   if (target) return fetchTextVerified(target, o);
-  await checkPin(url, head); // 入口でなければ、それ自体を覚えて照合する
+  await checkPin(url, head, o); // 入口でなければ、それ自体を覚えて照合する
   return text;
 }
 
-async function checkPin(url, buf) {
-  const expected = await idbGet(PIN(url));
+async function checkPin(url, buf, { lookup, record } = {}) {
+  const locked = lookup?.(url);
+  const expected = locked || await idbGet(PIN(url));
   const actual = await sha384(buf);
-  if (expected && expected !== actual) throw new IntegrityError(url, expected, actual, true);
+  if (expected && expected !== actual) throw new IntegrityError(url, expected, actual, true, !!locked);
   if (!expected) await idbSet(PIN(url), actual);
+  record?.(url, actual);
 }
 
 /** 確かめたテキストを blob URL から import する */
@@ -114,4 +122,12 @@ export async function importVerified(url, o = {}) {
   const text = await moduleTextVerified(url, o);
   const blobUrl = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
   try { return await import(/* @vite-ignore */ blobUrl); } finally { setTimeout(() => URL.revokeObjectURL(blobUrl), 60000); }
+}
+
+/** 先読み: 手元に無ければ取ってきて照合して置く(あれば何もしない。使うときにまた照合する) */
+export async function prefetchVerified(url, o = {}) {
+  const cache = await openCache();
+  if (cache && (await cache.match(url).catch(() => null))) return false;
+  await fetchVerified(url, o);
+  return true;
 }

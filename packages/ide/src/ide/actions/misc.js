@@ -4,7 +4,7 @@ import { api } from '../../kintone/api.js';
 import { readPackageJson } from '../../npm/registry.js';
 
 export function setupMisc(ctx) {
-  const { state, log, appId, recordId } = ctx;
+  const { state, log } = ctx;
   const { files } = state;
   const writeJson = (path, obj) => ctx.addFiles([[path, JSON.stringify(obj, null, 2) + '\n']]);
 
@@ -44,8 +44,7 @@ export function setupMisc(ctx) {
     const app = n === '' || n == null ? null : Number(n);
     if (app !== null && !app) throw new Error('target <アプリID>');
     if (!(F.targetApp in ctx.record)) throw new Error(`フィールド「${F.targetApp}」がありません`);
-    await api('/k/v1/record.json', 'PUT', { app: appId, id: recordId, record: { [F.targetApp]: { value: app ? String(app) : '' } } });
-    ctx.record = await ctx.loadRecord();
+    await ctx.updateRecord({ [F.targetApp]: { value: app ? String(app) : '' } });
     ctx.updateStatus();
     log.ok(app ? `反映先のアプリを #${app} にしました  /k/${app}/` : '反映先のアプリを外しました');
   }

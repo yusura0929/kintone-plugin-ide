@@ -47,5 +47,11 @@ jobs:
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm test # 全パッケージのビルドとテスト
+      - name: E2E テスト(公開する前に、本物のブラウザで一通り)
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e
+      - name: 決めておいたハッシュを確かめる(ずれたまま公開すると IDE が開かなくなる)
+        run: node packages/ide/scripts/check-pins.mjs ${{ steps.pkg.outputs.dir }}
       - run: npm stage publish
         working-directory: ${{ steps.pkg.outputs.dir }}

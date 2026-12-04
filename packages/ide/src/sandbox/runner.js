@@ -32,6 +32,7 @@ const fetchViaParent = async (url) => {
   return new Response(r.text, { status: r.status });
 };
 
+const PRETTIER_PLUGINS = ['babel', 'estree', 'typescript', 'postcss', 'html', 'markdown', 'yaml'];
 let es = null;
 const sessions = new Map();
 
@@ -69,7 +70,8 @@ const handlers = {
     const r = await es.build({
       entryPoints: [entry], bundle: true, write: false, outfile: out,
       format: 'iife', target: 'es2020', charset: 'utf8', logLevel: 'silent',
-      minify: prod, sourcemap: prod ? false : 'inline', legalComments: prod ? 'none' : 'inline',
+      // ソースマップは別に作って返す(親が、反映先のエラーを元の行に戻すのに使う。開発用のビルドでは JS にも埋め込む)
+      minify: prod, sourcemap: 'external', legalComments: prod ? 'none' : 'inline',
       define: {
         'process.env.NODE_ENV': JSON.stringify(prod ? 'production' : 'development'),
         __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
@@ -80,7 +82,10 @@ const handlers = {
     const isCss = out.endsWith('.css');
     const file = r.outputFiles.find((f) => f.path.endsWith(isCss ? '.css' : '.js'));
     const css = isCss ? null : r.outputFiles.find((f) => f.path.endsWith('.css') && f.contents.length);
-    return { warnings: fmt(r.warnings), contents: file.contents, css: css ? css.contents : null };
+    const map = isCss ? null : r.outputFiles.find((f) => f.path.endsWith('.js.map'));
+    // esbuild は外部のソースマップを指すコメントを最後に付けるので、外す(親が必要なら埋め込み直す)
+    const contents = isCss ? file.contents : new TextEncoder().encode(file.text.replace(/\n?\/\/# sourceMappingURL=[^\n]*\s*$/, '\n'));
+    return { warnings: fmt(r.warnings), contents, css: css ? css.contents : null, map: map ? map.text : null };
   },
 
   // URL のモジュール(esm.sh)を1ファイルの ES モジュールにする(npm install)
@@ -91,6 +96,14 @@ const handlers = {
     }).catch((e) => e);
     if (r.errors && r.errors.length) throw new Error(r.errors.map((m) => m.text).join('\n'));
     return r.outputFiles[0].text;
+  },
+
+  // Prettier で整形する(画面の側では Prettier を動かさない)
+  async format({ text, options }) {
+    const names = ['prettier', ...PRETTIER_PLUGINS.map((n) => `prettier:${n}`)];
+    const [p, ...plugins] = await Promise.all(names.map((n) => loadModule(n)));
+    const prettier = p.default || p;
+    return prettier.format(text, { ...options, plugins: plugins.map((x) => x.default || x) });
   },
 
   // manifest.json の検証(@kintone/plugin-manifest-validator)。sizes: できあがったファイル → バイト数

@@ -34,8 +34,14 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 | target_app | 数値 | 反映先のアプリ(任意) |
 | plugin_id | 文字列(1行) | プラグインID(プラグインのとき) |
 | private_key | 添付ファイル | 秘密鍵(.ppk)。空なら最初のパッケージで作る。閲覧権限を絞ること(プラグインのとき) |
+| deployed_at | 日時 | 最後に反映した日時(任意。あれば書く) |
+| deployed_to | 文字列(1行) | 最後に反映した先と版(任意。あれば書く。例: `v1.2.0 → アプリ #12`) |
 
-空のレコードを開くと、最小限のファイルだけを置く(プラグイン: manifest.json・src/desktop.ts・頭文字のアイコン、カスタマイズ: customize.json・src/desktop.ts)。サンプルは `sample` で入れられる。
+このアプリには、ほかのプラグインやカスタマイズを入れないこと。同じページで動く JS は、開いた人の権限で秘密鍵を読めてしまう。
+
+空のレコードを開くと、最小限のファイルだけを置く(プラグイン: manifest.json・src/desktop.ts・頭文字のアイコン、カスタマイズ: customize.json・src/desktop.ts)。プラグインなら、続けてアイコンを作る画面が開く。サンプルは `sample` で入れられる。
+
+保存は revision を付けて送るので、ほかの人(や別のタブ)が先に保存していたら上書きせずに止まり、「上書きする / 相手の内容と比べる」を選べる。このタブに戻ってきたときにも、ほかで保存されていれば知らせる。保存していない変更は、ブラウザ(IndexedDB)に下書きとして残る。
 
 ## プラグイン
 
@@ -52,7 +58,9 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 
 ## どちらでも
 
-- **フィールドの型**(`fields [アプリID]`): アプリのフォームから `src/fields.ts`(`AppRecord` 型と `FIELDS` 定数)を作る
+- **フィールドの型**(`fields [アプリID]`): アプリのフォームから `src/fields.ts`(`AppRecord` 型と `FIELDS` 定数)を作る。このファイルがあるだけで、`kintone.events.on` の `event.record` が反映先アプリの型になる(import は要らない)。IDE を開いたときに、アプリのフィールドが変わっていれば知らせる
+- **反映先のエラーとログ**: ビルドした JS に小さな中継を入れる。反映先のアプリのタブで起きたエラー(`kintone.events.on` の処理の中・そのほか)と `console.log` などが、IDE のターミナルに元のソースの行付きで出る(クリックでその行を開く)。届くのは同じブラウザの kintone のタブの間だけで、外には出ない。IDE が開いていなければ何も送らない。`set bridge off` で入れなくできる
+- **反映先のタブの更新**: 反映(インストール)したら、開いている反映先のタブを再読み込みする(入力中の追加・編集画面は除く)
 - できあがり(プラグインの zip / カスタマイズの JS・CSS)は archive に、ソースは source_zip に、プロジェクト名をつけて保存する
 
 ## 画面を使わない部品
@@ -88,7 +96,10 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 - `.vue` / `.svelte` も型・補完・ホバー・定義へ移動が効く(Volar)。`.yaml` は文法チェックと整形
 - `import` かエディタへのドロップで zip / .tar / .tar.gz(.tgz)を取り込める。フォルダごと固めたものは、そのフォルダを根にする
 - 右クリックで、名前の変更(その場で)・複製・削除・ダウンロード(フォルダは zip)・保存した内容との比較
-- Ctrl/Cmd+P でファイルへ移動、状態バーの ◐ で配色テーマ
+- Ctrl/Cmd+P でファイルへ移動、Ctrl/Cmd+Shift+F で全ファイルの検索・置換(大文字小文字・単語・正規表現、対象のファイルの絞り込み)、状態バーの ◐ で配色テーマ
+- `kintone.events.on` のイベント名が補完に出る。`event` には画面ごとの型が付く(一覧なら `records`、フィールドの変更なら `changes`)。`fields.ts` があれば、変更イベントのフィールドコードも補完に出る
+- kintone 用のスニペット: `kevent` `kchange` `ksubmit` `kapi` `krecords` `kget` `kset` `kheader` `kspace` `kconfig` `knotify` `kconfirm` `kloading`
+- dts-gen にまだ無い新しい API(`showNotification` `showConfirmDialog` `createDialog` `getFormFields` など)の型も入れてある
 
 ## node_modules の扱い
 
@@ -97,6 +108,8 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 - ビルドすると esbuild が `js/*.js` に入れる。プラグインにはそれで入る。node_modules そのものは zip にもレコードにも入れない。
 - 取ってきたものはブラウザに残るので、2回目からは通信しない。
 - 公開から3日経っていない版を入れると警告する(乗っ取られた版は、たいてい数日のうちに取り下げられるため)。
+- 版と中身のハッシュは `kpi-lock.json` に記録して、ソースと一緒に保存する(下の「CDN から読むものの守り」)。いつ誰が開いても同じ版・同じ中身になる。`npm install <名前>` で、その範囲の最新に取り直す。
+- sandbox から取ってこられるのは、package.json の依存(と、その依存)のパッケージだけ。package.json に無いものを import すると、ビルドが止まる。
 
 ## CDN から読むものの守り
 
@@ -104,10 +117,12 @@ kintone の中で動くので、外から読むコードは kintone の権限で
 
 - **中身の照合**: CDN から読むファイルは、中身のハッシュ(sha384)を照合してから使う。
   - 決めておいたハッシュと照合するもの: 画面(web-ide-kit の1ファイル版)、esbuild と wasm、kintone の型。画面のワーカー・CSS・TypeScript は web-ide-kit が中に持っているハッシュで照合する
-  - それ以外(esm.sh のコンパイラ・npm のパッケージ・Prettier・manifest の検証): 版が決まった URL ごとに、初めて読んだときのハッシュを覚えて、次からはそれと照合する
-  - 違えば読み込みを止める。esm.sh が作り直しただけのこともあるので、中身を確かめて問題なければ `trust <URL>` で覚え直す
-- **ビルドの隔離**: esbuild・コンパイラ(Svelte / Vue / Sass / Less)・manifest の検証は、`sandbox` 属性の iframe(別オリジン扱い)の中で動かす。中の CSP で通信も止めてあるので、kintone の API を使えず、外へ送ることもできない。ファイルや CDN のモジュールは、親が照合してから渡す
-- **手元に置く**: 照合したファイルはブラウザ(Cache Storage)に置いて、次からは通信しない(置いたものも毎回照合する)。`cache clear` で消せる
+  - それ以外(esm.sh のコンパイラ・npm のパッケージ・Prettier・manifest の検証): 版が決まった URL ごとに、初めて読んだときのハッシュを `kpi-lock.json` に記録して、次からはそれと照合する。npm のパッケージは、ブラウザに置いた中身も読むたびに照合する
+  - `kpi-lock.json` はソースと一緒にレコードに保存される。照合の基準がブラウザの中ではなくレコードにあるので、ほかのカスタマイズにブラウザの記録を書き換えられても止まるし、チームで同じハッシュを使える。変われば差分に出る
+  - 違えば読み込みを止める。esm.sh が作り直しただけのこともあるので、中身を確かめて問題なければ `trust <URL>` / `trust <パッケージ名>` で記録し直す
+- **ビルドの隔離**: esbuild・コンパイラ(Svelte / Vue / Sass / Less)・整形(Prettier)・manifest の検証は、`sandbox` 属性の iframe(別オリジン扱い)の中で動かす。中の CSP で通信も止めてあるので、kintone の API を使えず、外へ送ることもできない。ファイルや CDN のモジュールは、親が照合してから渡す
+- **手元に置く**: 照合したファイルはブラウザ(Cache Storage)に置いて、次からは通信しない(置いたものも毎回照合する)。詳細画面を開いた時点で先に読んでおく。古い版は自動で消す。`cache clear` で全部消せる
+- **公開の前の確認**: GitHub Actions で、E2E テスト(`npm run e2e`)と、決めておいたハッシュが CDN のファイルと同じかを確かめてから公開する
 
 URL を `setup({ cdn })` で変えたときは、`integrity: { URL: 'sha384-…' }` でそのハッシュを渡せる(渡さなければ初めて読んだときのものを覚える)。
 

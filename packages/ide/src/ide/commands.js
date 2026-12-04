@@ -4,6 +4,7 @@ import { normalize } from '../util/path.js';
 import { saveSettings } from '../util/settings.js';
 import { SAMPLES } from './sample.js';
 import { forgetPin, clearCdnCache } from '../secure/fetch.js';
+import { dropCachedPackage } from '../npm/vendor.js';
 
 export function commandsFor(ctx) {
   const { log, settings } = ctx;
@@ -46,7 +47,7 @@ export function commandsFor(ctx) {
     target: { usage: 'target [アプリID]', help: '反映先のアプリを設定(引数なしで外す)', run: ([id]) => ctx.setTargetApp(id ?? '') },
     app: { exclusive: false, help: '反映先のアプリを開く', run: () => { const a = ctx.targetApp(); return a ? window.open(`/k/${a}/`, '_blank') : log.warn('反映先のアプリが未設定です(target <id>)'); } },
     set: {
-      exclusive: false, usage: 'set <prod|typecheck|format|watch> <on|off>', help: '設定を切り替える(下のバーでも切り替えられる)',
+      exclusive: false, usage: 'set <prod|typecheck|format|watch|bridge> <on|off>', help: '設定を切り替える(下のバーでも切り替えられる)',
       run: ([k, v]) => {
         if (!(k in settings)) return log.error(`設定は ${Object.keys(settings).join(' / ')} です`);
         settings[k] = v !== 'off'; saveSettings(settings); ctx.updateStatus();
@@ -55,11 +56,20 @@ export function commandsFor(ctx) {
     },
     save: { help: '保存(Ctrl/Cmd+S)', run: () => ctx.save() },
     trust: {
-      usage: 'trust <URL>', help: '覚えている CDN のファイルのハッシュを捨てて、次に読んだときのものを覚え直す(中身が変わって止まったとき)',
-      run: async ([url]) => {
-        if (!url || !/^https:\/\//.test(url)) return log.error('trust <URL>(止まったときのメッセージに出ている URL)');
-        await forgetPin(url);
-        log.ok(`${url} のハッシュを捨てました。次に読んだときのものを覚えます`);
+      usage: 'trust <URL|パッケージ名>', help: '中身が記録と違って止まったものを、今の中身で記録し直す(kpi-lock.json とブラウザの記録)',
+      run: async ([what]) => {
+        if (!what) return log.error('trust <URL> か trust <パッケージ名>(止まったときのメッセージに出ているもの)');
+        if (/^https:\/\//.test(what)) {
+          ctx.lock?.forgetUrl(what);
+          await forgetPin(what);
+          return log.ok(`${what} の記録を消しました。次に読んだときの中身を記録します(kpi-lock.json は保存すると残ります)`);
+        }
+        const p = ctx.lock?.pkg(what);
+        if (!p) return log.error(`${what} は kpi-lock.json にありません`);
+        ctx.lock.forgetPkgFiles(what);
+        await dropCachedPackage(what, p.version);
+        log.ok(`${what}@${p.version} の記録を消しました。取り直して記録します`);
+        await ctx.npmRestore({ force: true });
       },
     },
     cache: {

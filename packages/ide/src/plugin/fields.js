@@ -78,5 +78,7 @@ export function fieldsTs(app, { properties, name }) {
   lines.push('};', '', '/** フィールドコード(打ち間違いを型でふせぐ) */', 'export const FIELDS = {');
   for (const [code, label] of consts) lines.push(`  ${key(code)}: ${JSON.stringify(code)}, // ${label}`);
   lines.push('} as const;', '', 'export type FieldCode = keyof typeof FIELDS;', '');
+  // このファイルがあるだけで、kintone.events.on の event.record がこのアプリの型になる(import しなくていい)
+  lines.push('// kintone.events.on の event.record を、このアプリのレコードの型にする', 'declare global {', '  namespace kintone {', '    interface AppRecordRegistry { record: AppRecord }', '  }', '}', '');
   return lines.join('\n');
 }

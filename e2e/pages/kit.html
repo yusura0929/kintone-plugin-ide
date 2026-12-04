@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="host" style="position:fixed;inset:0"></div>
+<script type="module">
+// web-ide-kit の1ファイル版を、ハッシュを照合して blob から読む
+const q = new URLSearchParams(location.search);
+const base = new URL(q.get('base') || '/packages/web-ide-kit/dist/', location.href).href;
+const errors = []; window.addEventListener('error', (e) => errors.push(e.message));
+const origErr = console.error; console.error = (...a) => { errors.push(a.join(' ')); origErr(...a); };
+try {
+  const integrity = (await (await fetch('/packages/web-ide-kit/dist/integrity.json')).json()).files['bundle.js'];
+  const text = await (await fetch(base + 'bundle.js', { integrity })).text();
+  const kit = await import(URL.createObjectURL(new Blob([text], { type: 'text/javascript' })));
+  const ide = await kit.createIDE({ base, locale: 'ja', mount: document.getElementById('host'), files: [
+    ['src/a.ts', 'export const x: number = 1;\nconst s: string = 2;\nfunction hello(n: number) { return n }\nhello(1);\n'],
+    ['src/b.ts', 'export const greeting = "hello";\n'],
+  ] });
+  window.ide = ide;
+  await ide.open('src/a.ts');
+  window.ready = true;
+} catch (e) { window.failed = e.message; }
+window.kitErrors = errors;
+</script></body></html>

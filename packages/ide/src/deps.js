@@ -2,7 +2,7 @@
 // どれも中身のハッシュを照合してから使う(secure/fetch.js)。決めておいたハッシュが無いものは、初めて読んだときのものを覚えて照合する。
 // esbuild・コンパイラ・manifest の検証は、kintone の画面ではなく sandbox の iframe の中で動かす(sandbox/host.js)。
 import { CONFIG } from './config.js';
-import { importVerified, fetchTextVerified } from './secure/fetch.js';
+import { importVerified, fetchTextVerified, prefetchVerified } from './secure/fetch.js';
 
 const once = (fn) => { let p; return () => (p ??= fn().catch((e) => { p = undefined; throw e; })); };
 const integrityOf = (url) => {
@@ -21,7 +21,33 @@ export const loadKit = once(async () => {
 // kintone の型(データ)
 export const loadKintoneDts = () => fetchTextVerified(CONFIG.CDN.kintoneDts, { integrity: integrityOf(CONFIG.CDN.kintoneDts) });
 
-// Prettier など、画面の側で使う CDN のモジュール(初回のハッシュを覚えて照合)
-export const importModule = (url) => importVerified(url, { integrity: integrityOf(url) });
-
 export { integrityOf };
+
+// 先読み: 詳細画面を開いた時点で、画面・型・esbuild を手元に置いておく(「IDEで開く」を押してからの待ちを減らす)
+let prefetched = false;
+export function prefetch() {
+  if (prefetched || typeof caches === 'undefined') return;
+  prefetched = true;
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
+  idle(async () => {
+    for (const url of [CONFIG.CDN.kit, CONFIG.CDN.kintoneDts, CONFIG.CDN.esbuild, CONFIG.CDN.esbuildWasm]) {
+      if (/\/bundle\.js(\?|$)/.test(url) || url !== CONFIG.CDN.kit) await prefetchVerified(url, { integrity: integrityOf(url) }).catch(() => {});
+    }
+  });
+}
+
+// 古い版のキャッシュを消す(画面・esbuild・型。版が変わったら前の版は要らない)。esm.sh のものはプロジェクトをまたいで使うので残す
+export async function cleanupCaches() {
+  if (typeof caches === 'undefined') return 0;
+  const dirOf = (u) => u.slice(0, u.lastIndexOf('/') + 1);
+  const families = [/\/web-ide-kit@[^/]+\//, /\/esbuild-wasm@[^/]+\//, /\/@kintone\/dts-gen@[^/]+\//];
+  const current = [kitBase(), dirOf(CONFIG.CDN.esbuild).replace(/\/esm\/$/, '/'), dirOf(CONFIG.CDN.kintoneDts)];
+  const kept = (url) => !families.some((f) => f.test(url)) || current.some((c) => url.startsWith(c));
+  let n = 0;
+  for (const name of ['kintone-plugin-ide:cdn:v1', 'web-ide-kit:cdn:v1']) {
+    const cache = await caches.open(name).catch(() => null);
+    if (!cache) continue;
+    for (const req of await cache.keys().catch(() => [])) if (!kept(req.url)) { await cache.delete(req).catch(() => {}); n++; }
+  }
+  return n;
+}

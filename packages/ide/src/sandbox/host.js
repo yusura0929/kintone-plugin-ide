@@ -15,6 +15,10 @@ const html = () => `<!doctype html><meta charset="utf-8"><meta http-equiv="Conte
 const immutable = (u) => /@\d+\.\d+\.\d+(-[\w.]+)?\//.test(u) && !/[\^~*]/.test(decodeURIComponent(u));
 
 let instance = null;
+// プロジェクトの記録(kpi-lock.json)。IDE を開いたときに入る。無ければブラウザの記録だけで照合する
+let lock = null;
+export function setLock(l) { lock = l; }
+const lockOpts = () => (lock ? { lookup: (u) => lock.url(u), record: (u, h) => lock.setUrl(u, h) } : {});
 
 /**
  * @param {{ log: { info(t: string): void, warn(t: string): void }, resolvePackage?: (name: string, sub: string) => Promise<{ path: string, text: string } | null> }} hooks
@@ -26,7 +30,9 @@ export function getSandbox(hooks = {}) {
 }
 
 function createSandbox() {
-  const self = { hooks: { log: null }, resolvers: new Map() };
+  const self = { hooks: { log: null }, resolvers: new Map(), allowed: new Set() };
+  /** sandbox から取ってよいパッケージを足す */
+  self.allow = (names) => { for (const n of names) if (n) self.allowed.add(n); };
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('aria-hidden', 'true');
@@ -44,17 +50,21 @@ function createSandbox() {
     async fetch(url) {
       const u = new URL(url);
       if (u.protocol !== 'https:' || !allowedOrigins().includes(u.origin)) throw new Error(`${u.origin} からは読みません`);
-      if (immutable(url)) return { status: 200, text: await fetchTextVerified(url, { log: self.hooks?.log }) };
+      // package.json の依存(と、その依存)のものだけ。中のコードが、ソースを URL に混ぜて外へ出せないように
+      const pkg = packageOfPath(u.pathname);
+      if (pkg !== true && !self.allowed.has(pkg)) throw new Error(`sandbox からの取得を止めました: ${url}(${pkg || '?'} は package.json の依存にありません。使うなら npm install してください)`);
+      if (immutable(url)) return { status: 200, text: await fetchTextVerified(url, lockOpts()) };
       // 版の範囲を含む URL(入口)は覚えずに読む。中身は版が決まった URL の方で照合される
       const res = await fetch(url, { credentials: 'omit' });
       return { status: res.status, text: await res.text() };
     },
     async module({ name, range }) {
       const url = moduleUrl(name, range);
-      return moduleTextVerified(url, { log: self.hooks?.log });
+      return moduleTextVerified(url, lockOpts());
     },
     async resolvePackage({ session, name, sub }) {
       if (typeof name !== 'string' || !/^(@[\w.-]+\/)?[\w.-]+$/.test(name)) throw new Error(`パッケージ名が変です: ${name}`);
+      if (!self.allowed.has(name)) return null; // 依存に無いものは取ってこない(このあと CDN からの取得も止まる)
       const resolve = self.resolvers.get(session);
       return resolve ? resolve(name, typeof sub === 'string' ? sub : '') : null;
     },
@@ -100,9 +110,27 @@ function createSandbox() {
   return self;
 }
 
+// esm.sh の URL のパスから、パッケージ名を取り出す。"/node/..."(Node の代わり)は誰でも使う共通のものなので true
+export function packageOfPath(path) {
+  if (/^\/node\//.test(path)) return true;
+  const parts = path.replace(/^\//, '').split('/');
+  const n = parts[0].startsWith('@') ? 2 : 1;
+  if (parts.length < n) return null;
+  const last = parts[n - 1];
+  const at = last.indexOf('@', 1);
+  const name = [...parts.slice(0, n - 1), at > 0 ? last.slice(0, at) : last].join('/');
+  return /^(@[\w.-]+\/)?[\w.-]+$/.test(name) ? decodeURIComponent(name) : null;
+}
+
 // コンパイラ・検証のモジュールの URL(名前で頼まれて、ここで決める)
 function moduleUrl(name, range) {
   if (name === 'validator') return CONFIG.CDN.validator;
+  if (name === 'prettier') return CONFIG.CDN.prettier;
+  if (name.startsWith('prettier:')) {
+    const u = CONFIG.CDN.prettierPlugins[name.slice('prettier:'.length)];
+    if (!u) throw new Error(`知らないモジュールです: ${name}`);
+    return u;
+  }
   const tpl = CONFIG.CDN.compilers[name];
   if (!tpl) throw new Error(`知らないモジュールです: ${name}`);
   if (range && !/^[\w.^~<>=| *-]+$/.test(range)) throw new Error(`版の指定が変です: ${range}`);

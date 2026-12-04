@@ -13,6 +13,10 @@ export interface FieldCodes {
   key?: string;
   /** 数値: 反映先のアプリのID。任意(既定: target_app) */
   targetApp?: string;
+  /** 日時: 最後に反映した日時(任意) */
+  deployedAt?: string;
+  /** 文字列(1行): 最後に反映した先と版(任意) */
+  deployedTo?: string;
 }
 
 export interface SetupOptions {

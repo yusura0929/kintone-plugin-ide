@@ -10,6 +10,11 @@ const en = {
   problems: 'Problems', saved: 'Saved', unknownCommand: (c) => `command not found: ${c} (type help)`, busy: 'Another task is running',
   savedVsCurrent: (p) => `${p} (saved ↔ current)`, uploadTo: 'Upload to folder', loadingEditor: 'Loading the editor…',
   downloadFile: 'Download', downloadFolder: 'Download as Zip', toggleComment: 'Toggle Line Comment', wordWrap: 'Toggle Word Wrap', theme: 'Color Theme', themePick: 'Select a color theme',
+  search: 'Search', replace: 'Replace', replaceAll: 'Replace All', filesToInclude: 'files to include (e.g. src/**/*.ts, components)',
+  matchCase: 'Match Case', wholeWord: 'Match Whole Word', useRegex: 'Use Regular Expression', noSearchResults: 'No results found',
+  searchResults: (n, f) => `${n} result${n === 1 ? '' : 's'} in ${f} file${f === 1 ? '' : 's'}`, searchTruncated: (m) => `(stopped at ${m})`,
+  replaceConfirm: (n, f, r) => `Replace ${n} occurrence${n === 1 ? '' : 's'} in ${f} file${f === 1 ? '' : 's'} with "${r}"?`,
+  replaced: (n, f) => `Replaced ${n} occurrence${n === 1 ? '' : 's'} in ${f} file${f === 1 ? '' : 's'}`,
 };
 const ja = {
   explorer: 'エクスプローラー', newFile: '新しいファイル…', newFolder: '新しいフォルダー…', upload: 'ファイルをアップロード…', collapseAll: 'フォルダーを折りたたむ',
@@ -22,6 +27,11 @@ const ja = {
   problems: '問題', saved: '保存しました', unknownCommand: (c) => `コマンドが見つかりません: ${c}(help で一覧)`, busy: 'ほかの処理が終わるまで待ってください',
   savedVsCurrent: (p) => `${p}(保存済み ↔ 現在)`, uploadTo: 'アップロード先のフォルダー', loadingEditor: 'エディターを読み込んでいます…',
   downloadFile: 'ダウンロード', downloadFolder: 'zip でダウンロード', toggleComment: '行コメントの切り替え', wordWrap: '折り返しの切り替え', theme: '配色テーマ', themePick: '配色テーマを選ぶ',
+  search: '検索', replace: '置換', replaceAll: 'すべて置換', filesToInclude: '対象のファイル(例: src/**/*.ts, components)',
+  matchCase: '大文字と小文字を区別する', wholeWord: '単語単位で探す', useRegex: '正規表現を使う', noSearchResults: '見つかりませんでした',
+  searchResults: (n, f) => `${f} ファイルで ${n} 件`, searchTruncated: (m) => `(${m} 件で打ち切り)`,
+  replaceConfirm: (n, f, r) => `${f} ファイルの ${n} か所を「${r}」に置き換えますか?`,
+  replaced: (n, f) => `${f} ファイルの ${n} か所を置き換えました`,
 };
 const tree = {
   en: { invalid: (n) => `"${n}" is not a valid file or folder name.`, exists: (n) => `"${n}" already exists here.`, required: 'A file or folder name must be provided.' },

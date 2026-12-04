@@ -46,3 +46,32 @@ export async function releaseAgeDays(name, version) {
   ageCache.set(key, p);
   return p;
 }
+
+// パッケージの依存の名前を、依存の依存までたどって集める(sandbox から取ってよいものの一覧に使う)。
+// entries: [[name, version または範囲]]。直接の依存は記録した版で、その先は latest の情報で名前だけ見る
+const depCache = new Map();
+async function depsOf(name, version) {
+  const v = /^\d+\.\d+\.\d+/.test(version || '') ? version : 'latest';
+  const key = `${name}@${v}`;
+  if (!depCache.has(key)) {
+    depCache.set(key, (async () => {
+      const res = await fetch(`${CONFIG.CDN.registry}/${name.replace('/', '%2f')}/${encodeURIComponent(v)}`);
+      if (!res.ok) return [];
+      const j = await res.json();
+      return Object.keys({ ...(j.dependencies || {}), ...(j.peerDependencies || {}) });
+    })().catch(() => []));
+  }
+  return depCache.get(key);
+}
+export async function dependencyClosure(entries, { depth = 4, max = 300 } = {}) {
+  const seen = new Set(entries.map(([n]) => n));
+  let level = entries;
+  for (let d = 0; d < depth && level.length && seen.size < max; d++) {
+    const next = [];
+    for (const names of await Promise.all(level.map(([n, v]) => depsOf(n, v)))) {
+      for (const n of names) if (!seen.has(n) && seen.size < max) { seen.add(n); next.push([n, 'latest']); }
+    }
+    level = next;
+  }
+  return [...seen];
+}

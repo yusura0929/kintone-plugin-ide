@@ -200,7 +200,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
     refreshTabs();
   }
   /** opens a file in the active group. preview tabs are replaced by the next single click */
-  function open(path, { pinned = true, line, column, side = false, kind, focus = true } = {}) {
+  function open(path, { pinned = true, line, column, selectLength = 0, side = false, kind, focus = true } = {}) {
     if (!vfs.isFile(path)) return null;
     kind = kind || (typeof vfs.read(path) === 'string' ? 'text' : 'binary');
     let panel = side ? null : api.panels.find((x) => { const st = state.get(x.id); return st?.path === path && st.kind === kind; });
@@ -228,6 +228,7 @@ export function createEditors({ monaco, vfs, container, icons, T, isVendor, isDi
     if (r?.editor && line) {
       r.editor.revealLineInCenter(line);
       r.editor.setPosition({ lineNumber: line, column: column || 1 });
+      if (selectLength) r.editor.setSelection({ startLineNumber: line, startColumn: column || 1, endLineNumber: line, endColumn: (column || 1) + selectLength });
     }
     if (focus) setTimeout(() => r?.editor?.focus());
     return panel;

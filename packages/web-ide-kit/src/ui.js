@@ -52,26 +52,28 @@ export function createUI(root, T) {
     m.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   }
 
-  /** a small dialog. value → text box. Resolves with the text, true (confirmed) or null */
-  function dialog({ title, message, value, ok = T.ok, danger = false, validate, selection }) {
+  /** a small dialog. value → text box. Resolves with the text, true (confirmed), the id of a choice, or null.
+   *  choices: extra buttons [{ id, label, danger?, primary? }]; ok: null hides the OK button */
+  function dialog({ title, message, value, ok = T.ok, danger = false, validate, selection, choices }) {
     root.querySelector('.wik-dialog')?.remove();
     return new Promise((resolve) => {
       const input = value !== undefined ? h('input', { className: 'wik-input', value, spellcheck: false }) : null;
       const err = h('div', { className: 'wik-dialog-msg', style: { color: '#f85149', marginBottom: '6px' } });
-      const okBtn = h('button', { className: `wik-btn ${danger ? 'danger' : 'primary'}`, textContent: ok });
+      const okBtn = h('button', { className: `wik-btn ${danger ? 'danger' : 'primary'}`, textContent: ok ?? '', style: ok === null ? { display: 'none' } : {} });
       const cancel = h('button', { className: 'wik-btn', textContent: T.cancel });
+      const extra = (choices || []).map((c) => h('button', { className: `wik-btn${c.danger ? ' danger' : c.primary ? ' primary' : ''}`, textContent: c.label, onclick: () => done(c.id) }));
       const box = h('div', { className: 'wik-dialog', role: 'dialog' },
         h('div', { className: 'wik-dialog-title', textContent: title }),
         message ? h('div', { className: 'wik-dialog-msg', textContent: message }) : null,
         input, input && validate ? err : null,
-        h('div', { className: 'wik-dialog-btns' }, cancel, okBtn));
+        h('div', { className: 'wik-dialog-btns' }, cancel, ...extra, okBtn));
       const check = () => { const m = input && validate ? validate(input.value) : null; err.textContent = m || ''; okBtn.disabled = !!m; return !m; };
       const done = (v) => { box.remove(); resolve(v); };
       const submit = () => { if (check()) done(input ? input.value : true); };
       box.addEventListener('keydown', (e) => {
         e.stopPropagation();
         if (e.key === 'Escape') { e.preventDefault(); done(null); }
-        else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); }
+        else if (e.key === 'Enter' && !e.isComposing && ok !== null) { e.preventDefault(); submit(); }
       });
       okBtn.onclick = submit; cancel.onclick = () => done(null);
       root.append(box);
@@ -79,9 +81,10 @@ export function createUI(root, T) {
         input.oninput = check; check(); input.focus();
         const [a, b] = selection || [0, input.value.length];
         input.setSelectionRange(a, b);
-      } else okBtn.focus();
+      } else (ok === null ? (extra[0] || cancel) : okBtn).focus();
     });
   }
+  const choose = (title, message, choices) => dialog({ title, message, choices, ok: null });
   const confirm = (title, message, opts = {}) => dialog({ title, message, ...opts }).then((v) => v === true);
   const prompt = (title, value = '', opts = {}) => dialog({ title, value, ...opts });
 
@@ -140,7 +143,7 @@ export function createUI(root, T) {
     draw();
     input.focus();
   }
-  return { menu, closeMenu, dialog, confirm, prompt, quickOpen };
+  return { menu, closeMenu, dialog, confirm, prompt, choose, quickOpen };
 }
 
 export const ICONS = {

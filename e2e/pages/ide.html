@@ -1,0 +1,100 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<div id="hdr"></div>
+<script>
+// kintone のふり(アプリ2のレコード1件、アプリ1のフォーム、カスタマイズ・反映)。REST API とファイルを、このページの中で持つ
+(function () {
+  const q = new URLSearchParams(location.search);
+  const kind = q.get('kind') || 'カスタマイズ';
+  const files = new Map(); // fileKey → { name, type, bytes }
+  let seq = 0;
+  const now = () => new Date().toISOString();
+  const db = {
+    revision: 1,
+    record: {
+      $id: { type: '__ID__', value: '1' },
+      kind: { type: 'RADIO_BUTTON', value: kind },
+      name: { type: 'SINGLE_LINE_TEXT', value: 'テスト' },
+      source_zip: { type: 'FILE', value: [] },
+      archive: { type: 'FILE', value: [] },
+      plugin_id: { type: 'SINGLE_LINE_TEXT', value: '' },
+      private_key: { type: 'FILE', value: [] },
+      target_app: { type: 'NUMBER', value: '1' },
+      deployed_at: { type: 'DATETIME', value: '' },
+      deployed_to: { type: 'SINGLE_LINE_TEXT', value: '' },
+      更新者: { type: 'MODIFIER', value: { code: 'me', name: 'わたし' } },
+      更新日時: { type: 'UPDATED_TIME', value: now() },
+    },
+    customize: { scope: 'ALL', desktop: { js: [], css: [] }, mobile: { js: [], css: [] } },
+    appRevision: { live: 5, preview: 5 },
+    deploys: 0,
+  };
+  window.mockKintone = db;
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const fileEntry = (fileKey) => { const f = files.get(fileKey); return { fileKey, name: f.name, contentType: f.type, size: String(f.bytes.length) }; };
+  const err = (code, message) => { const e = new Error(message); e.code = code; return e; };
+  async function handle(url, method, body = {}) {
+    const p = url.replace(/^\/k\/v1\//, '').replace(/\.json$/, '');
+    const key = `${method} ${p}`;
+    if (key === 'GET record') return { record: { ...clone(db.record), $revision: { type: '__REVISION__', value: String(db.revision) } } };
+    if (key === 'PUT record') {
+      if (body.revision !== undefined && String(body.revision) !== String(db.revision)) throw err('GAIA_CO02', '指定したリビジョンは最新ではありません。ほかのユーザーがレコードを更新した可能性があります。');
+      for (const [code, v] of Object.entries(body.record || {})) {
+        if (!db.record[code]) throw err('GAIA_IQ11', `フィールド ${code} がありません`);
+        db.record[code].value = db.record[code].type === 'FILE' ? v.value.map((x) => fileEntry(x.fileKey)) : v.value;
+      }
+      db.revision++;
+      db.record.更新者.value = { code: 'me', name: 'わたし' };
+      db.record.更新日時.value = now();
+      return { revision: String(db.revision) };
+    }
+    if (key === 'GET records') {
+      const rec = { ...clone(db.record), $revision: { type: '__REVISION__', value: String(db.revision) } };
+      const out = body.fields ? Object.fromEntries(body.fields.map((f) => [f, rec[f]])) : rec;
+      return { records: [out], totalCount: null };
+    }
+    if (key === 'GET app') return { appId: String(body.id), name: 'テストのアプリ' };
+    if (key === 'GET app/form/fields') return { revision: '5', properties: {
+      顧客名: { type: 'SINGLE_LINE_TEXT', code: '顧客名', label: '顧客名' },
+      数量: { type: 'NUMBER', code: '数量', label: '数量' },
+    } };
+    if (key === 'GET app/settings') return { revision: String(db.appRevision.live) };
+    if (key === 'GET preview/app/settings') return { revision: String(db.appRevision.preview) };
+    if (key === 'GET preview/app/customize') return clone({ ...db.customize, desktop: { js: db.customize.desktop.js.map((x) => (x.type === 'FILE' ? { type: 'FILE', file: fileEntry(x.file.fileKey) } : x)), css: db.customize.desktop.css.map((x) => (x.type === 'FILE' ? { type: 'FILE', file: fileEntry(x.file.fileKey) } : x)) } });
+    if (key === 'PUT preview/app/customize') { db.customize = clone({ scope: body.scope, desktop: body.desktop, mobile: body.mobile }); db.appRevision.preview++; return { revision: String(db.appRevision.preview) }; }
+    if (key === 'POST preview/app/deploy') { db.deploys++; db.appRevision.live = db.appRevision.preview; return {}; }
+    if (key === 'GET preview/app/deploy') return { apps: [{ app: '1', status: 'SUCCESS' }] };
+    throw err('MOCK', `この API はふりをしていません: ${key}`);
+  }
+  window.kintone = {
+    app: { getId: () => 2, record: { getId: () => 1, getHeaderMenuSpaceElement: () => document.getElementById('hdr') } },
+    getRequestToken: () => 'token',
+    events: { on() {}, off() {} },
+    api: Object.assign((url, method, body) => handle(url, method, body), { url: (p) => p }),
+  };
+  // ファイルのアップロード・ダウンロード
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/k/v1/file.json')) {
+      if ((init.method || 'GET') === 'POST') {
+        const f = init.body.get('file');
+        const fileKey = `f${++seq}`;
+        files.set(fileKey, { name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) });
+        return new Response(JSON.stringify({ fileKey }), { status: 200 });
+      }
+      const k = new URL(url, location.href).searchParams.get('fileKey');
+      const f = files.get(k);
+      return f ? new Response(f.bytes, { status: 200 }) : new Response('', { status: 404 });
+    }
+    return realFetch(input, init);
+  };
+  window.mockFiles = files;
+})();
+</script>
+<script src="/packages/ide/dist/kintone-plugin-ide.iife.js"></script>
+<script type="module">
+const kit = new URL('/packages/web-ide-kit/dist/bundle.js', location.href).href;
+const integrity = (await (await fetch('/packages/web-ide-kit/dist/integrity.json')).json()).files['bundle.js'];
+KintonePluginIDE.setup({ installHosts: [location.hostname], cdn: { kit }, integrity: { [kit]: integrity } });
+try { await window.__openKintonePluginIDE(); window.ready = true; } catch (e) { window.failed = e.message; }
+</script></body></html>

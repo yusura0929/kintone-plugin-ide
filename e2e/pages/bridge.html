@@ -1,0 +1,42 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script src="/packages/ide/dist/kintone-plugin-ide.iife.js"></script>
+<script type="module">
+import { createConsumer, parseStack } from '/packages/ide/src/bridge/sourcemap.js';
+const K = window.KintonePluginIDE;
+const logs = []; const log = Object.fromEntries(['info','ok','warn','error','plain'].map(k => [k, (t) => logs.push(k + ': ' + t)]));
+const maps = {};
+const icon = 'base64:' + btoa(String.fromCharCode(...new Uint8Array(await (await fetch('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')).arrayBuffer())));
+const files = new Map([
+  ['manifest.json', JSON.stringify({ manifest_version: 1, version: '1.0.0', type: 'APP', name: { ja: 't', en: 't' }, description: { ja: 't', en: 't' }, icon: 'image/icon.png', desktop: { js: ['js/desktop.js'], css: [] } })],
+  ['image/icon.png', icon],
+  ['package.json', '{"dependencies":{}}'],
+  ['src/desktop.ts', "const helper = (n: number) => {\n  console.log('helper called', n, { a: 1 });\n  return n * 2;\n};\nkintone.events.on('app.record.index.show', (event: any) => {\n  helper(3);\n  const x: any = undefined;\n  return x.boom;\n});\n"],
+]);
+const results = { msgs: [] };
+window.results = results;
+try {
+  const r = await K.buildPlugin(files, log, { prod: true, bridge: { project: 'kpi:2:99', name: 'テスト', saveMap: async (b, m) => { maps[b] = m; } } });
+  const js = new TextDecoder().decode(r.outputs.get('js/desktop.js'));
+  results.head = js.slice(0, 60);
+  const ide = new BroadcastChannel('kintone-plugin-ide');
+  ide.onmessage = (e) => {
+    const m = e.data;
+    if (m.t === 'hello') ide.postMessage({ t: 'ide', project: 'kpi:2:99' });
+    if (m.t === 'error' || m.t === 'log') {
+      const look = createConsumer(maps[m.build]);
+      const frames = parseStack(m.data.stack).filter((f) => f.url === m.src).map((f) => look(f.line, f.column)).filter(Boolean);
+      results.msgs.push({ t: m.t, text: m.data.text || m.data.message, at: frames.map((p) => `${p.source}:${p.line}:${p.column}`) });
+    }
+  };
+  // 反映先のふり: kintone を用意して、包まれた JS を読む
+  const handlers = {};
+  window.kintone = { events: { on: (t, h) => { handlers[t] = h; }, off() {} }, app: { getId: () => 1 } };
+  const s = document.createElement('script');
+  s.src = URL.createObjectURL(new Blob([js], { type: 'text/javascript' }));
+  await new Promise((res) => { s.onload = res; document.body.append(s); });
+  await new Promise((r) => setTimeout(r, 300));
+  try { handlers['app.record.index.show']({ type: 'app.record.index.show' }); } catch (e) { results.thrown = e.message; }
+  await new Promise((r) => setTimeout(r, 500));
+} catch (e) { results.error = e.message + '\n' + logs.join('\n'); }
+results.done = true;
+</script></body></html>

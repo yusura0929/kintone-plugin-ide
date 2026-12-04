@@ -2,12 +2,18 @@
 // ここでは kintone のレコードとのやりとり(読み込み・保存・パッケージ・インストール)をつなぐ。
 import { CONFIG, F, NODE_MODULES } from '../config.js';
 import KINTONE_EXTRA_DTS from '../kintone/extra.d.ts';
-import { loadKit, kitBase, loadKintoneDts, importModule } from '../deps.js';
+import KINTONE_EVENTS_DTS from '../kintone/events.d.ts';
+import { loadKit, kitBase, loadKintoneDts, cleanupCaches } from '../deps.js';
 import { api, canInstall } from '../kintone/api.js';
 import { loadSettings, saveSettings } from '../util/settings.js';
 import { downloadBlob } from '../util/dom.js';
 import { isVendor, dirname } from '../util/path.js';
 import { createState, readSources, toVfs } from './state.js';
+import { setupRecord } from './record.js';
+import { registerSnippets } from './snippets.js';
+import { setupBridge } from '../bridge/host.js';
+import { createLock, LOCK_FILE } from '../lock/lock.js';
+import { setLock, getSandbox } from '../sandbox/host.js';
 import { setupSave } from './actions/save.js';
 import { setupRelease } from './actions/release.js';
 import { setupZip } from './actions/zip.js';
@@ -72,7 +78,8 @@ async function start() {
   const ide = await createIDE({
     vfs,
     base: kitBase(),
-    importModule, // Prettier など(初回のハッシュを覚えて照合)
+    // 整形は sandbox の中の Prettier で(画面の側では外のコードを動かさない)
+    formatter: async (text, options) => (await getSandbox({ log: ctx.log })).call('format', { text, options }),
     locale: 'ja',
     isVendor,
     title: () => {
@@ -82,7 +89,9 @@ async function start() {
     typescript: {
       // kintone の型(@kintone/dts-gen)
       extraLibs: [
-        { content: kintoneDts, path: 'node_modules/@types/kintone/index.d.ts' },
+        // events.on だけは events.d.ts の型(イベント名の補完・event の型)にするので、元の宣言を外す
+        { content: kintoneDts.replace(/\n\s*function on\(event: string \| string\[\], handler: \(event: any\) => any\): void;/, ''), path: 'node_modules/@types/kintone/index.d.ts' },
+        { content: KINTONE_EVENTS_DTS, path: 'node_modules/@types/kintone/events.d.ts' },
         // dts-gen にまだ無い新しい API
         { content: KINTONE_EXTRA_DTS, path: 'node_modules/@types/kintone/extra.d.ts' },
       ],
@@ -166,6 +175,16 @@ async function start() {
     },
     showDiff: (p) => ide.editors.open(p, { kind: 'diff' }),
   });
+  registerSnippets(ide.monaco, vfs);
+  // kpi-lock.json(外のコードの版とハッシュの記録)
+  ctx.lock = createLock({
+    read: () => (vfs.isFile(LOCK_FILE) ? vfs.readText(LOCK_FILE) : undefined),
+    write: (text) => vfs.write(LOCK_FILE, text),
+    log: ide.log,
+  });
+  setLock(ctx.lock);
+  setupRecord(ctx);
+  setupBridge(ctx);
   setupSave(ctx);
   setupRelease(ctx);
   setupZip(ctx);
@@ -195,6 +214,7 @@ async function start() {
   // package.json の通りに node_modules をそろえる(2回目からはブラウザのキャッシュから)
   ide.run(() => ctx.npmRestore({ quiet: true }));
   ctx.checkFieldsFresh();
+  setTimeout(() => cleanupCaches().catch(() => {}), 5000); // 古い版のキャッシュを消す
   window.__kintonePluginIDE = ctx;
   return ctx;
 }

@@ -56,6 +56,8 @@ export interface IDEOptions {
   base?: string;
   /** how to load CDN modules used by the editor (Prettier). Default: import(). Pass one that checks hashes first */
   importModule?: (url: string) => Promise<any>;
+  /** format with your own function instead of loading Prettier in the page (e.g. run Prettier in a sandboxed iframe). options includes `parser` */
+  formatter?: (text: string, options: Record<string, unknown> & { parser: string }) => Promise<string>;
   cdn?: { icons?: string; types?: string; themes?: string; extras?: Record<string, unknown> };
   open?: string;
   followActive?: boolean;
@@ -73,6 +75,8 @@ export interface IDE {
     menu(items: (MenuItem | '-')[], x: number, y: number): void;
     confirm(title: string, message?: string, options?: { ok?: string; danger?: boolean }): Promise<boolean>;
     prompt(title: string, value?: string, options?: { ok?: string; validate?: (v: string) => string | null }): Promise<string | null>;
+    /** buttons to choose from. Resolves with the chosen id, or null (cancel) */
+    choose(title: string, message: string, choices: { id: string; label: string; danger?: boolean; primary?: boolean }[]): Promise<string | null>;
     quickOpen(items: string[], options: { placeholder?: string; onPick(item: string): void; iconOf?: (item: string) => string | null; current?: string }): void;
   };
   themes: { set(name: string): Promise<unknown>; list(): { id: string; label: string }[] };
@@ -80,10 +84,13 @@ export interface IDE {
   readonly current: string | null;
   readonly busy: boolean;
   readonly problems: { errors: number; warnings: number };
-  open(path: string, options?: { line?: number; column?: number; pinned?: boolean; side?: boolean }): unknown;
+  open(path: string, options?: { line?: number; column?: number; selectLength?: number; pinned?: boolean; side?: boolean }): unknown;
+  /** the search view (Ctrl/Cmd+Shift+F); query: text to search for */
+  search(query?: string): void;
   run<T>(fn: () => T | Promise<T>): Promise<T | undefined>;
   dirty(): string[];
-  markSaved(): void;
+  /** mark the current files as saved; or pass entries to use them as the saved state (to compare against) */
+  markSaved(entries?: Iterable<[string, FileContent]>): void;
   typecheck(options?: { quiet?: boolean }): Promise<number>;
   format(paths: string[]): Promise<number>;
   upload(dir: string, files: File[]): Promise<void>;

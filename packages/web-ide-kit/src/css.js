@@ -79,6 +79,22 @@ export const CSS = `
 
 /* views: forms in a tab (h(...) + these classes) */
 .wik-view{position:relative;width:100%;height:100%;overflow:auto;background:var(--wik-bg);color:var(--wik-fg)}
+.wik-search{display:flex;flex-direction:column;gap:6px;padding:10px 12px;height:100%;box-sizing:border-box;min-width:0}
+.wik-search-row{display:flex;gap:4px;align-items:center}
+.wik-search-input{height:26px;border-color:var(--wik-border);flex:1;min-width:0}
+.wik-search-input:focus{border-color:var(--wik-accent)}
+.wik-search-toggle{all:unset;cursor:pointer;min-width:24px;height:22px;padding:0 3px;text-align:center;border-radius:4px;font-size:12px;color:var(--wik-muted);border:1px solid transparent;box-sizing:border-box;font-family:monospace}
+.wik-search-toggle.on{color:var(--wik-fg);border-color:var(--wik-accent);background:var(--wik-sel-inactive)}
+.wik-search-summary{color:var(--wik-muted);font-size:12px;padding:2px 0}
+.wik-search-results{flex:1;overflow:auto;min-height:0;font-size:13px}
+.wik-search-file{display:flex;gap:6px;align-items:center;cursor:pointer;padding:3px 2px;white-space:nowrap}
+.wik-search-file:hover,.wik-search-line:hover{background:var(--wik-hover)}
+.wik-search-file .dir{color:var(--wik-muted);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.wik-search-file .count{margin-left:auto;background:var(--wik-button);border-radius:9px;padding:0 7px;font-size:11px}
+.wik-search-line{display:flex;gap:8px;cursor:pointer;padding:2px 2px 2px 24px;white-space:nowrap;overflow:hidden}
+.wik-search-line .ln{color:var(--wik-muted);min-width:28px;text-align:right;font-size:12px}
+.wik-search-line .txt{overflow:hidden;text-overflow:ellipsis;font-family:var(--wik-mono,monospace);font-size:12px}
+.wik-search-line mark{background:rgba(234,92,0,.33);color:inherit;border:1px solid rgba(234,92,0,.6);border-radius:2px}
 .wik-form{max-width:860px;padding:20px 28px 60px}
 .wik-form h2{font-size:20px;font-weight:600;margin:0 0 4px}
 .wik-form h3{font-size:13px;font-weight:600;margin:26px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--wik-border);text-transform:uppercase;letter-spacing:.04em;color:var(--wik-muted)}

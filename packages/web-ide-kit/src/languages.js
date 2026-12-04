@@ -11,8 +11,12 @@ const PARSERS = {
 };
 export const parserOf = (path) => PARSERS[path.split('.').pop().toLowerCase()] || null;
 
-/** importModule: how to load the Prettier modules (default: import()). A host can pass one that checks them first */
-export function createExtras(monaco, urls = {}, prettierOptions = {}, importModule = (u) => import(/* @vite-ignore */ u)) {
+/**
+ * importModule: how to load the Prettier modules (default: import()). A host can pass one that checks them first.
+ * formatter: (text, options) => Promise<string>. If given, Prettier is not loaded here at all: the host formats
+ * (for example in a sandboxed iframe). options has `parser` and the Prettier options.
+ */
+export function createExtras(monaco, urls = {}, prettierOptions = {}, importModule = (u) => import(/* @vite-ignore */ u), formatter = null) {
   const U = { ...DEFAULT_EXTRAS, ...urls };
   let prettierP = null;
   const loadPrettier = () => (prettierP ??= Promise.all([importModule(U.prettier), ...U.prettierPlugins.map((u) => importModule(u))])
@@ -21,8 +25,10 @@ export function createExtras(monaco, urls = {}, prettierOptions = {}, importModu
   async function format(path, text, options = {}) {
     const parser = parserOf(path);
     if (!parser) return null;
+    const opts = { parser, singleQuote: true, printWidth: 100, ...prettierOptions, ...options };
+    if (formatter) return formatter(text, opts);
     const { prettier, plugins } = await loadPrettier();
-    return prettier.format(text, { parser, plugins, singleQuote: true, printWidth: 100, ...prettierOptions, ...options });
+    return prettier.format(text, { ...opts, plugins });
   }
   // Format Document in the editor
   const provider = {

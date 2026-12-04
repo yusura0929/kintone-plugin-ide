@@ -64,6 +64,7 @@ const ide = await kit.createIDE({ base, vfs });
 | `typescript` | `{ compilerOptions, extraLibs: [{ path, url \| content }], acquireTypes }` |
 | `base` | where `dist/` is served from (needed when loading `bundle.js` from a blob) |
 | `importModule` | `(url) => Promise<module>`: how Prettier is loaded (default `import()`) |
+| `formatter` | `(text, { parser, ...options }) => Promise<string>`: format with your own function (e.g. Prettier in a sandboxed iframe); Prettier is then not loaded in the page |
 | `theme` | initial color theme (`'dark'`, `'light'`, `'hc-black'`, `'Dracula'`, `'GitHub Light'`, …) |
 | `beforeClose` / `onClose` / `onChange` | hooks |
 

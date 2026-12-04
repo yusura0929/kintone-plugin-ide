@@ -16,3 +16,6 @@ const tx = async (mode, fn) => {
 };
 export const idbGet = (key) => tx('readonly', (s) => s.get(key)).catch(() => undefined);
 export const idbSet = (key, value) => tx('readwrite', (s) => s.put(value, key)).catch(() => {});
+export const idbDel = (key) => tx('readwrite', (s) => s.delete(key)).catch(() => {});
+/** prefix で始まるキーの一覧 */
+export const idbKeys = (prefix = '') => tx('readonly', (s) => s.getAllKeys()).then((ks) => (ks || []).filter((k) => typeof k === 'string' && k.startsWith(prefix))).catch(() => []);

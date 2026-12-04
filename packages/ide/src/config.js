@@ -8,6 +8,8 @@ export const CONFIG = {
     id: 'plugin_id', // 文字列(1行): プラグインID(プラグインのとき)
     key: 'private_key', // 添付ファイル: 秘密鍵(プラグインのとき。閲覧権限をしぼる)
     targetApp: 'target_app', // 数値: 反映先のアプリ(任意)
+    deployedAt: 'deployed_at', // 日時: 最後に反映した日時(任意。あれば書く)
+    deployedTo: 'deployed_to', // 文字列(1行): 最後に反映した先と版(任意。あれば書く)
   },
   // kind のラジオボタンの選択肢
   KIND: { plugin: 'プラグイン', customize: 'カスタマイズ' },
@@ -29,12 +31,15 @@ export const CONFIG = {
       less: 'https://esm.sh/less@4.9.1?target=es2020&bundle',
       yaml: 'https://esm.sh/js-yaml@4.3.2?target=es2020&bundle',
     },
+    // 整形(sandbox の中で動かす)
+    prettier: 'https://esm.sh/prettier@3.10.1/standalone',
+    prettierPlugins: Object.fromEntries(['babel', 'estree', 'typescript', 'postcss', 'html', 'markdown', 'yaml'].map((p) => [p, `https://esm.sh/prettier@3.10.1/plugins/${p}`])),
     npm: 'https://esm.sh',
     registry: 'https://registry.npmjs.org',
   },
   // 決めておいたハッシュ(npm の tarball の中身と同じ)。ここに無い CDN のファイルは、初めて読んだときのハッシュを覚えて照合する
   INTEGRITY: {
-    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.0/dist/bundle.js': 'sha384-ihSOGhtllzZ62yEiy1F9+4JZ7v+M0OKIWBjyvfqYn9NyzTq34ZVMPz1ZTq9IxPdR',
+    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.0/dist/bundle.js': 'sha384-tjnsjuNVKf1PAquyUt1/GaujqDSaEp9NcOS7uShHqG+VUDuRkhTYcljAdfngQD+o',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js': 'sha384-+CyMCJ4nZ9j/iZ/jSUxUA0b1Lvk3ZgaROZEf+qwIYmpR93mFuB3CD/I+IlVtVZX1',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm': 'sha384-LXWlRoaOEeKSTpaBIIIPakNu0LfqVAepfsBdBq2CVyQzlcNsk6F71JAjtmHHoIm4',
     'https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts': 'sha384-wUZhLtVsiIruEv4mSf4Su1WpFiNi547QSG8kNA1ATN1HO10NBlbTyRUVZfhhCDHh',

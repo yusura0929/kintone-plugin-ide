@@ -11,6 +11,7 @@ import { createTerminal, parseArgs } from './terminal.js';
 import { createTree } from './tree.js';
 import { createTypeAcquirer } from './types.js';
 import { createThemes } from './themes.js';
+import { createSearchView } from './search.js';
 import { createUI, h, ICONS } from './ui.js';
 import { VFS, basename, decode, dirname, join, normalize } from './vfs.js';
 
@@ -38,8 +39,14 @@ export async function createIDE(o = {}) {
   // ---- saved state (for dirty marks) ----
   const saved = new Map();
   let savedDirs = new Set();
-  const snapshot = () => {
+  // entries: use these as the saved state instead of the current files (e.g. what someone else saved, to compare against)
+  const snapshot = (entries) => {
     saved.clear();
+    if (entries) {
+      for (const [p, v] of entries) if (!isVendor(p)) saved.set(p, v);
+      savedDirs = new Set(vfs.folders().filter((d) => !isVendor(d)));
+      return;
+    }
     for (const [p, v] of vfs.walk('', (p) => !isVendor(p))) saved.set(p, v);
     savedDirs = new Set(vfs.folders().filter((d) => !isVendor(d)));
   };
@@ -213,7 +220,7 @@ export async function createIDE(o = {}) {
     if (o.typescript?.acquireTypes === false) return;
     try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); typer.acquireAll({ ...pkg.devDependencies, ...pkg.dependencies }); } catch {}
   };
-  const extras = createExtras(monaco, o.cdn?.extras, o.prettier, o.importModule);
+  const extras = createExtras(monaco, o.cdn?.extras, o.prettier, o.importModule, o.formatter);
   // .vue / .svelte (Volar) and .yaml
   const langs = setupLanguages(monaco, { log, yamlSchemas: o.yamlSchemas });
   langs.enableYaml();
@@ -445,6 +452,7 @@ export async function createIDE(o = {}) {
   const onKey = (e) => {
     if (e.isComposing || closed) return;
     if (o.mount && !e.composedPath().includes(root)) return;
+    if (matchKeys(e, 'Mod+Shift+F')) { e.preventDefault(); e.stopPropagation(); search(); return; }
     if (matchKeys(e, 'Mod+P')) { e.preventDefault(); e.stopPropagation(); quickOpen(); return; }
     if (matchKeys(e, 'Mod+`') || (e.ctrlKey && e.code === 'Backquote')) { e.preventDefault(); term.focus(); return; }
     for (const a of actions) {
@@ -452,6 +460,17 @@ export async function createIDE(o = {}) {
     }
   };
   document.addEventListener('keydown', onKey, true);
+  // search across files (Ctrl/Cmd+Shift+F)
+  const searchView = createSearchView({ vfs, isVendor, open: (p, opts) => open(p, opts), icons, ui, T, log });
+  const search = (query) => {
+    let sel = query;
+    if (sel === undefined) {
+      const ed = editors.activeEditor?.(), sl = ed?.getSelection?.();
+      if (ed?.getModel() && sl && !sl.isEmpty()) sel = ed.getModel().getValueInRange(sl);
+    }
+    if (sel && !sel.includes('\n')) searchView.setQuery(sel);
+    editors.openView({ id: 'search', title: T.search, render: (el) => searchView.render(el) });
+  };
   const quickOpen = () => ui.quickOpen(vfs.paths('', (p) => !isVendor(p)).sort(), { iconOf: (p) => icons.file(basename(p)), onPick: (p) => open(p) });
 
   // ---- commands ----
@@ -474,6 +493,7 @@ export async function createIDE(o = {}) {
     for (const c of vfs.list(p0(d))) log.plain(c.dir ? `\x1b[34m${c.name}/\x1b[0m` : c.name);
   } });
   register('cat', { exclusive: false, usage: 'cat <file>', help: 'print a file', run: ([f]) => { const t = vfs.read(p0(f)); if (t == null) throw new Error(`${f}: not found`); log.plain(typeof t === 'string' ? t : `(binary, ${t.length} bytes)`); } });
+  register('search', { exclusive: false, usage: 'search [text]', help: 'search (and replace) across files (Ctrl/Cmd+Shift+F)', run: (args) => search(args.length ? args.join(' ') : undefined) });
   register('open', { exclusive: false, usage: 'open <file>', help: 'open a file (Ctrl/Cmd+P to search)', run: ([f]) => (f ? open(p0(f)) : quickOpen()) });
   register('touch', { exclusive: false, usage: 'touch <file>', help: 'create a file', run: ([f]) => { const p = p0(f); if (!p) throw new Error('touch <file>'); if (!vfs.has(p)) vfs.write(p, ''); open(p); } });
   register('mkdir', { exclusive: false, usage: 'mkdir <dir>', help: 'create a folder', run: ([d]) => { const p = p0(d); if (!p) throw new Error('mkdir <dir>'); vfs.mkdir(p); tree.reveal(p); } });
@@ -573,9 +593,9 @@ export async function createIDE(o = {}) {
 
   const ide = {
     vfs, monaco, root, log, ui, tree, editors, terminal: term, icons, typer, themes,
-    open, run, close, dirty, typecheck, format, upload, duplicate, quickOpen, download, pickTheme,
+    open, run, close, dirty, typecheck, format, upload, duplicate, quickOpen, search, download, pickTheme,
     openView: (v) => editors.openView(v), closeView: (id) => editors.closeView(id),
-    markSaved: () => { snapshot(); marks = null; tree.refresh(); editors.refreshTabs(); updateStatus(); },
+    markSaved: (entries) => { snapshot(entries); marks = null; tree.refresh(); editors.refreshTabs(); updateStatus(); },
     savedText: (p) => saved.get(p),
     fileState,
     commands: { register, exec, list: () => [...commands.keys()] },

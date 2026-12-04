@@ -47,10 +47,20 @@ await esbuild.build({
 const sri = (buf) => `sha384-${createHash('sha384').update(buf).digest('base64')}`;
 const files = {};
 for (const f of readdirSync('dist/workers')) files[`workers/${f}`] = sri(readFileSync(join('dist/workers', f)));
-// TypeScript for the Volar worker (from the CDN): its hash, so the worker can check it
-const tsRes = await fetch(TS_URL);
-if (!tsRes.ok) throw new Error(`${TS_URL}: ${tsRes.status}`);
-const ts = { url: TS_URL, integrity: sri(Buffer.from(await tsRes.arrayBuffer())) };
+// TypeScript for the Volar worker (from the CDN): its hash, so the worker can check it.
+// The same file is in node_modules when the version matches (no network needed); otherwise download it
+const tsVersion = /typescript@([^/]+)\//.exec(TS_URL)[1];
+let tsBytes;
+try {
+  const local = require.resolve('typescript/package.json');
+  if (JSON.parse(readFileSync(local, 'utf8')).version === tsVersion) tsBytes = readFileSync(join(local, '..', 'lib', 'typescript.js'));
+} catch { /* not installed */ }
+if (!tsBytes) {
+  const tsRes = await fetch(TS_URL);
+  if (!tsRes.ok) throw new Error(`${TS_URL}: ${tsRes.status}`);
+  tsBytes = Buffer.from(await tsRes.arrayBuffer());
+}
+const ts = { url: TS_URL, integrity: sri(tsBytes) };
 
 const main = (define) => ({
   entryPoints: ['src/index.js'],

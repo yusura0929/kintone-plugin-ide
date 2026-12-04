@@ -11,6 +11,7 @@
 import { CONFIG, configure } from './config.js';
 import { openIDE } from './ide/index.js';
 import { el } from './util/dom.js';
+import { prefetch } from './deps.js';
 
 export { CONFIG, configure, openIDE };
 // 画面を使わない部品(自分のツールから使える)
@@ -30,6 +31,7 @@ function attach() {
     space.append(b);
   }
   if (/[?&#]ide=1\b/.test(location.href) && !document.querySelector('.wik-host, .wik-root')) setTimeout(open, 0);
+  else prefetch(); // 開くまでの間に、画面などのファイルを手元に置いておく
 }
 
 let registered = false;

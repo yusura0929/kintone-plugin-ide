@@ -15,15 +15,15 @@ export function setupNpm(ctx) {
     .map((p) => p.slice(NODE_MODULES.length, -'/package.json'.length)).filter((n) => !n.includes('/') || (n.startsWith('@') && n.split('/').length === 2)))];
   const filesOf = (name) => [...files.keys()].filter((p) => p.startsWith(pkgDir(name)));
 
-  async function put(name, range, opts) {
-    const { version, entries } = await fetchPackage(name, range, log, opts);
+  async function put(name, range, opts = {}) {
+    const { version, entries, fresh } = await fetchPackage(name, range, log, { ...opts, lock: ctx.lock });
     // バージョンが変わったら、前のサブパスは捨てる
     const old = vendored(name);
     if (old && old.version !== version) ctx.dropFiles(filesOf(name));
     ctx.addFiles(entries, { collapseNew: true });
     const size = entries.reduce((s, [, t]) => s + t.length, 0);
     log.ok(`+ ${name}@${version}  → ${pkgDir(name)} (${kb(size)})`);
-    await warnIfFresh(name, version);
+    if (fresh) await warnIfFresh(name, version); // 記録した版を使うときは、もう確かめてある
     return version;
   }
 
@@ -47,6 +47,7 @@ export function setupNpm(ctx) {
       await put(n, deps[n], { force });
       fetched++;
     }
+    ctx.lock?.prune(names);
     if (!quiet || fetched) log.ok(names.length ? `node_modules: ${names.length} パッケージ${fetched ? `(${fetched} 個を取得)` : '(そろっています)'}` : 'dependencies は空です');
   }
 
@@ -56,6 +57,7 @@ export function setupNpm(ctx) {
     for (const a of args) {
       const { name, range } = parseInstallArg(a);
       const r = await resolveRange(name, range);
+      ctx.lock?.removePkg(name); // 名前を指定した install は、範囲の中の最新を取り直す
       await put(name, r);
       pkg.dependencies[name] = r;
     }
@@ -69,6 +71,7 @@ export function setupNpm(ctx) {
       const had = !!pkg.dependencies[n] || filesOf(n).length;
       delete pkg.dependencies[n];
       ctx.dropFiles(filesOf(n));
+      ctx.lock?.removePkg(n);
       had ? log.ok(`- ${n}`) : log.warn(`${n} は入っていません`);
     }
     writeJson('package.json', pkg);
@@ -103,7 +106,7 @@ export function setupNpm(ctx) {
     let v = vendored(name);
     if (!v || v._range !== deps[name]) { await put(name, deps[name]); v = vendored(name); }
     if (!sub) return `${pkgDir(name)}index.mjs`;
-    const [path, text] = await fetchSubpath(name, v.version, sub, log);
+    const [path, text] = await fetchSubpath(name, v.version, sub, log, { lock: ctx.lock });
     ctx.addFiles([[path, text]], { collapseNew: true });
     log.ok(`+ ${name}${sub} → ${path}`);
     return path;

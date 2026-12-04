@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script src="/packages/ide/dist/kintone-plugin-ide.iife.js"></script>
+<script type="module">
+// sandbox でビルドする(画面は使わない)。?case=undeclared で package.json に無い import
+const q = new URLSearchParams(location.search);
+const K = window.KintonePluginIDE;
+const logs = []; const log = Object.fromEntries(['info', 'ok', 'warn', 'error', 'plain'].map((k) => [k, (t) => logs.push(`${k}: ${t}`)]));
+window.logs = logs;
+const icon = 'base64:' + btoa(String.fromCharCode(...new Uint8Array(await (await fetch('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')).arrayBuffer())));
+const undeclared = q.get('case') === 'undeclared';
+const files = new Map([
+  ['manifest.json', JSON.stringify({ manifest_version: 1, version: '1.0.0', type: 'APP', name: { ja: 't', en: 't' }, description: { ja: 't', en: 't' }, icon: 'image/icon.png', desktop: { js: ['js/desktop.js'], css: [] } })],
+  ['image/icon.png', icon],
+  ['package.json', JSON.stringify({ dependencies: { dayjs: '^1.11.13', svelte: '^5.0.0' } })],
+  ['src/desktop.ts', `import dayjs from 'dayjs';\n${undeclared ? "import { nanoid } from 'nanoid';\nconsole.log(nanoid);\n" : ''}import './desktop.scss';\nimport App from './App.svelte';\nimport { mount } from 'svelte';\nconsole.log(dayjs().year(), mount);\nexport { App };\n`],
+  ['src/desktop.scss', '$c: red; .x { color: $c; .y { color: blue } }'],
+  ['src/App.svelte', '<script>let n = $state(0);</scr' + 'ipt><button onclick={() => n++}>{n}</button>'],
+]);
+try {
+  const t = performance.now();
+  const r = await K.buildPlugin(files, log, { prod: true });
+  window.result = { ok: true, ms: Math.round(performance.now() - t), outputs: [...r.outputs.keys()].sort(), css: r.manifest.desktop.css };
+} catch (e) { window.result = { ok: false, error: e.message }; }
+</script></body></html>

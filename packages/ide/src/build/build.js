@@ -1,7 +1,8 @@
 // manifest.json を読んで、必要なファイルをビルドし、contents.zip を作る
 import { zipSync } from 'fflate';
 import { getSandbox } from '../sandbox/host.js';
-import { readPackageJson } from '../npm/registry.js';
+import { wrapBundle, shiftSourceMap, inlineSourceMap } from '../bridge/wrap.js';
+import { readPackageJson, dependencyClosure } from '../npm/registry.js';
 import { kb, toBytes } from '../util/bytes.js';
 import { normalize, isVendor } from '../util/path.js';
 import { pkgDir, subFile } from '../npm/vendor.js';
@@ -55,7 +56,7 @@ export function readManifest(files) {
 // esbuild とコンパイラは sandbox の iframe の中で動く。ファイルはその時点の写しを渡し、
 // npm のパッケージは node_modules/ に置いたものを使う(無ければ取ってきて置く: vendor)
 let sessionSeq = 0;
-async function createBundler(files, log, { prod = false, vendor } = {}) {
+async function createBundler(files, log, { prod = false, vendor, lock, bridge } = {}) {
   const resolvePackage = async (name, sub) => {
     const target = sub ? subFile(name, sub) : `${pkgDir(name)}index.mjs`;
     let path = files.has(target) ? target : vendor ? await vendor(name, sub) : null;
@@ -64,7 +65,7 @@ async function createBundler(files, log, { prod = false, vendor } = {}) {
     return { path, text: t !== undefined && isBinary(t) ? toBytes(t) : t };
   };
   const sandbox = await getSandbox({
-    log: { info: log.info, warn: (t) => log.warn(/package\.json にありません/.test(t) ? `${t}。npm install で node_modules に入ります` : t) },
+    log: { info: log.info, warn: (t) => log.warn(/package\.json にありません/.test(t) ? t.replace(/(最新版を CDN から読みます)/, 'このままでは読めません。npm install で入れてください') : t) },
   });
   // IDE のファイルは文字列(バイナリは "base64:...")。sandbox には Uint8Array で渡す。node_modules は使うときに頼まれて渡す
   const snapshot = [];
@@ -74,20 +75,40 @@ async function createBundler(files, log, { prod = false, vendor } = {}) {
     snapshot.push([p, t !== undefined && isBinary(t) ? toBytes(t) : t]);
   }
   for (const p of files.keys()) if (isVendor(p) && /\/package\.json$/.test(p)) snapshot.push([p, files.get(p)]);
+  // kpi-lock.json に版の記録があれば、範囲ではなくその版でビルドする(コンパイラ・ランタイムの版が毎回同じになる)
+  const dependencies = Object.fromEntries(Object.entries(readPackageJson(files).dependencies).map(([n, r]) => [n, lock?.pkg(n, r)?.version || r]));
+  // sandbox から取ってよいのは、依存(と、その依存)のパッケージだけ
+  sandbox.allow(await dependencyClosure(Object.entries(dependencies)));
   const session = `s${++sessionSeq}`;
   sandbox.resolvers.set(session, resolvePackage);
   await sandbox.call('session', { id: session, files: snapshot });
-  const dependencies = readPackageJson(files).dependencies;
   const bundle = async function bundle(entry, out) {
     const t = performance.now();
     const r = await sandbox.call('bundle', { session, entry, out, prod, dependencies, cdn: CONFIG.CDN.npm });
     for (const w of r.warnings || []) log.warn(fmtMsg(w));
     if (r.errors && r.errors.length) { r.errors.forEach((er) => log.error(fmtMsg(er))); throw new Error(`${entry} のビルドに失敗しました`); }
-    log.ok(`${entry} → ${out} (${kb(r.contents.length)}, ${Math.round(performance.now() - t)} ms${prod ? ', 本番' : ''})`);
-    return { contents: r.contents, css: r.css };
+    let contents = r.contents;
+    if (!out.endsWith('.css')) contents = await finishJs(contents, r.map, { prod, bridge });
+    log.ok(`${entry} → ${out} (${kb(contents.length)}, ${Math.round(performance.now() - t)} ms${prod ? ', 本番' : ''})`);
+    return { contents, css: r.css };
   };
   bundle.end = () => { sandbox.resolvers.delete(session); sandbox.call('endSession', { id: session }).catch(() => {}); };
   return bundle;
+}
+
+// JS の仕上げ: 反映先のエラーとログを IDE に届ける中継で包み(bridge)、ソースマップを残す。開発用のビルドではソースマップを埋め込む
+async function finishJs(bytes, mapText, { prod, bridge }) {
+  let code = new TextDecoder().decode(bytes);
+  let map = mapText ? JSON.parse(mapText) : null;
+  if (bridge) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const build = [...digest.slice(0, 6)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const w = wrapBundle(code, { project: bridge.project, name: bridge.name, build });
+    code = w.code;
+    if (map) { map = shiftSourceMap(JSON.stringify(map), w.lineOffset); await bridge.saveMap(build, map); }
+  }
+  if (!prod && map) code += inlineSourceMap(map);
+  return new TextEncoder().encode(code);
 }
 
 /**
