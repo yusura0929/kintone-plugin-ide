@@ -11,7 +11,12 @@ import { createTransformer, compilerLoader, DEFAULT_COMPILERS, TRANSFORM_EXT } f
 
 export { httpPlugin, createTransformer, compilerLoader, DEFAULT_COMPILERS, TRANSFORM_EXT, parseSpecifier, esmShUrl, SHARED_RUNTIMES };
 
-const LOADERS = { ts: 'ts', mts: 'ts', cts: 'ts', tsx: 'tsx', js: 'js', mjs: 'js', cjs: 'js', jsx: 'jsx', json: 'json', css: 'css', svg: 'text', html: 'text', txt: 'text', md: 'text' };
+const LOADERS = { ts: 'ts', mts: 'ts', cts: 'ts', tsx: 'tsx', js: 'js', mjs: 'js', cjs: 'js', jsx: 'jsx', json: 'json', css: 'css', svg: 'text', html: 'text', txt: 'text', md: 'text', py: 'text', sql: 'text', csv: 'text', tsv: 'text', xml: 'text', wasm: 'binary' };
+// import の後ろに付ける指定(Vite と同じ書き方)
+//   ?worker … そのファイルを別に束ねて、Web Worker のクラスにする(blob から起動するので、どこに置いても動く)
+//   ?raw    … 中身をそのまま文字列で(バイナリなら Uint8Array)
+//   ?url    … data URL で
+const QUERY = /\?(worker|raw|url)$/;
 const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.css', '.svelte.ts', '.svelte.js', '/index.ts', '/index.tsx', '/index.js'];
 
 function readDeps(files) {
@@ -55,15 +60,48 @@ export function browserPlugin(o) {
     name: 'browser',
     setup(b) {
       http.setup(b);
+      const findLocal = (path, importer) => {
+        const base = normalize(path.startsWith('/') ? path : `${dirname(importer)}/${path}`);
+        for (const e of EXTS) if (files.has(base + e)) return base + e;
+        // ESM の書き方("./foo.js" と書いて foo.ts を指す)
+        const ts = base.replace(/\.js$/, '.ts');
+        return ts !== base && files.has(ts) ? ts : null;
+      };
+      // ?worker / ?raw / ?url の付いた相対パス
+      b.onResolve({ filter: QUERY }, (a) => {
+        if (a.namespace === 'http' || !/^\.{0,2}\//.test(a.path)) return undefined;
+        const kind = QUERY.exec(a.path)[1];
+        const found = findLocal(a.path.replace(QUERY, ''), a.importer);
+        return found ? { path: found, namespace: `vfs-${kind}` } : { errors: [{ text: `ファイルが見つかりません: ${a.path}` }] };
+      });
+      b.onLoad({ filter: /.*/, namespace: 'vfs-raw' }, (a) => {
+        const c = files.get(a.path);
+        return c instanceof Uint8Array ? { contents: c, loader: 'binary' } : { contents: c, loader: 'text' };
+      });
+      b.onLoad({ filter: /.*/, namespace: 'vfs-url' }, (a) => {
+        const c = files.get(a.path);
+        return { contents: c, loader: 'dataurl' };
+      });
+      // Web Worker: そのファイルを入口にもう一度束ねて、blob から起動するクラスにする
+      b.onLoad({ filter: /.*/, namespace: 'vfs-worker' }, async (a) => {
+        const r = await b.esbuild.build({
+          entryPoints: [a.path], bundle: true, write: false, outfile: 'worker.js', format: 'iife', target: b.initialOptions.target || 'es2020',
+          minify: !!b.initialOptions.minify, charset: 'utf8', logLevel: 'silent', define: b.initialOptions.define,
+          plugins: [browserPlugin(o)],
+        }).catch((e) => e);
+        if (r.errors?.length) return { errors: r.errors };
+        const code = r.outputFiles.find((f) => f.path.endsWith('.js')).text;
+        return {
+          contents: `const code = ${JSON.stringify(code)};\nlet url = null;\n` +
+            `export default class extends Worker { constructor(options) { url ??= URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); super(url, options); } }\n`,
+          loader: 'js', warnings: r.warnings,
+        };
+      });
       // 相対パス・絶対パス
       b.onResolve({ filter: /^(\.{0,2}\/|[^@\w])/ }, (a) => {
         if (a.namespace === 'http') return undefined;
-        const base = normalize(a.path.startsWith('/') ? a.path : `${dirname(a.importer)}/${a.path}`);
-        for (const e of EXTS) if (files.has(base + e)) return { path: base + e, namespace: 'vfs' };
-        // ESM の書き方("./foo.js" と書いて foo.ts を指す)
-        const ts = base.replace(/\.js$/, '.ts');
-        if (ts !== base && files.has(ts)) return { path: ts, namespace: 'vfs' };
-        return { errors: [{ text: `ファイルが見つかりません: ${a.path}` }] };
+        const found = findLocal(a.path, a.importer);
+        return found ? { path: found, namespace: 'vfs' } : { errors: [{ text: `ファイルが見つかりません: ${a.path}` }] };
       });
       // npm のパッケージ
       b.onResolve({ filter: /^[@\w]/ }, async (a) => {

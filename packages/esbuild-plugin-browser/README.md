@@ -44,6 +44,17 @@ const result = await esbuild.build({
 | `log` | `{ info, warn }` |
 | `fetch` | CDN から取るときの `fetch`。中身のハッシュを確かめるものに差し替えるなど |
 
+## import の書き方
+
+| 書き方 | 中身 |
+|---|---|
+| `import W from './calc.worker.ts?worker'` | そのファイルを別に束ねた Web Worker のクラス(`new W()`)。blob から起動するので、置き場所を問わず動く |
+| `import text from './query.sql?raw'` | 中身をそのまま文字列で(バイナリなら `Uint8Array`) |
+| `import url from './logo.png?url'` | data URL |
+| `.py` `.sql` `.csv` `.tsv` `.xml` `.txt` `.md` `.html` `.svg` | 文字列(Pyodide に渡す Python など) |
+| `.wasm` | `Uint8Array` |
+| 画像・フォントなどのバイナリ | data URL |
+
 相対 import は拡張子を省ける(`.ts` / `.tsx` / `.js` / `.svelte.ts` / `index.*` を探す)。`./foo.js` と書いて `foo.ts` を指す書き方も通る。
 
 MIT License

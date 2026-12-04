@@ -70,6 +70,18 @@ declare module '*.png' { const url: string; export default url; }
 declare module '*.jpg' { const url: string; export default url; }
 declare module '*.gif' { const url: string; export default url; }
 declare module '*.webp' { const url: string; export default url; }
+declare module '*.py' { const source: string; export default source; }
+declare module '*.sql' { const text: string; export default text; }
+declare module '*.csv' { const text: string; export default text; }
+declare module '*.tsv' { const text: string; export default text; }
+declare module '*.xml' { const text: string; export default text; }
+declare module '*.txt' { const text: string; export default text; }
+declare module '*.md' { const text: string; export default text; }
+declare module '*.html' { const text: string; export default text; }
+declare module '*.wasm' { const bytes: Uint8Array; export default bytes; }
+declare module '*?worker' { const WorkerClass: { new (options?: WorkerOptions): Worker }; export default WorkerClass; }
+declare module '*?raw' { const text: string; export default text; }
+declare module '*?url' { const url: string; export default url; }
 `;
 
 export { monaco };

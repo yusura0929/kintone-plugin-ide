@@ -10,7 +10,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 
 ```js
 (async () => {
-  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.8.0');
+  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.8.1');
   setup({
     installHosts: ['example.cybozu.com'], // インストールしてよい環境
     // fields: { source: 'source_zip', key: 'private_key' }, // フィールドコードを変えたとき
@@ -20,7 +20,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 
 - **おすすめ**: 入口そのものも CDN から読まないのが一番かたい。npm の `dist/kintone-plugin-ide.iife.js` をダウンロードして、カスタマイズに**ファイルとして**入れ、別のファイルで `KintonePluginIDE.setup({ ... })` を呼ぶ。入口から先(画面・esbuild など)は、中のハッシュで照合して読む
 - バージョンは必ず固定して読む(`@0.8.0`)。範囲で読むと、公開のたびに動きが変わる
-- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.8.0/+esm`
+- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.8.1/+esm`
 - 1ファイル版: `dist/kintone-plugin-ide.iife.js` を入れて、別のファイルで `KintonePluginIDE.setup({ ... })`
 
 ## アプリに要るフィールド
@@ -84,6 +84,10 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 | .scss .sass | CSS(@use / @import は IDE のファイルから) | sass |
 | .less | CSS(@import は IDE のファイルから) | less |
 | .yaml .yml | `export default {...}` | js-yaml |
+| .py .sql .csv .tsv .xml .txt .md .html .svg | 文字列(Pyodide に渡す Python など) | — |
+| .wasm | `Uint8Array` | — |
+| `?worker` | `import W from './x.worker.ts?worker'` で Web Worker のクラス(別に束ねて blob から起動) | — |
+| `?raw` / `?url` | 中身を文字列で / data URL で | — |
 
 - `css/desktop.css` は `src/desktop.{css,scss,sass,less}` から作る。
 - svelte / vue / react / preact などは、ランタイムが二重に入らないように読み込む。

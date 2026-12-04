@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script src="/packages/ide/dist/kintone-plugin-ide.iife.js"></script>
+<script type="module">
+const K = window.KintonePluginIDE;
+const logs = []; const log = Object.fromEntries(['info','ok','warn','error','plain'].map(k => [k, (t) => logs.push(k + ': ' + t)]));
+const icon = 'base64:' + btoa(String.fromCharCode(...new Uint8Array(await (await fetch('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')).arrayBuffer())));
+const files = new Map([
+  ['manifest.json', JSON.stringify({ manifest_version: 1, version: '1.0.0', type: 'APP', name: { ja: 't', en: 't' }, description: { ja: 't', en: 't' }, icon: 'image/icon.png', desktop: { js: ['js/desktop.js'], css: [] } })],
+  ['image/icon.png', icon],
+  ['package.json', JSON.stringify({ dependencies: { dayjs: '^1.11.13' } })],
+  ['src/desktop.ts', "import Calc from './calc.worker.ts?worker';\nimport py from './hello.py';\nimport raw from './util.ts?raw';\nimport u from './hello.py?url';\n(window as any).__run = () => new Promise((res) => { const w = new Calc(); w.onmessage = (e) => res({ w: e.data, py, raw: raw.length, u: u.slice(0, 22) }); w.postMessage(20); });\n"],
+  ['src/calc.worker.ts', "import dayjs from 'dayjs';\nimport { add } from './util';\nself.onmessage = (e: MessageEvent<number>) => { self.postMessage(add(e.data, 22) + ':' + dayjs('2026-01-01').year()); };\n"],
+  ['src/util.ts', 'export const add = (a: number, b: number) => a + b;\n'],
+  ['src/hello.py', 'print("こんにちは")\n'],
+]);
+try {
+  const r = await K.buildPlugin(files, log, { prod: true });
+  const js = new TextDecoder().decode(r.outputs.get('js/desktop.js'));
+  // できた JS を動かす(IIFE なので、export は外から見えない → 中の run を呼ぶために少し変える)
+  const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([js], { type: 'text/javascript' }));
+  await new Promise((res) => { s.onload = res; document.body.append(s); });
+  window.result = { ok: true, run: await window.__run(), size: js.length };
+} catch (e) { window.result = { ok: false, error: e.message, logs }; }
+</script></body></html>

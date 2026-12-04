@@ -102,6 +102,16 @@ await test('sandbox: 覚えたハッシュと違う中身なら止まる', async
   assert(logs.some((l) => /違うので、読み込みを止めました/.test(l)), `止めた理由が出ていない: ${logs.join('\n')}`);
 });
 
+await test('ビルド: ?worker・?raw・?url と .py', async (page) => {
+  await goto(page, '/pages/worker.html');
+  await page.waitForFunction(() => window.result, null, { timeout: 120000 });
+  const r = await page.evaluate(() => window.result);
+  assert(r.ok, `ビルドに失敗: ${JSON.stringify(r)}`);
+  assert(r.run.w === '42:2026', `Worker が動いていない: ${JSON.stringify(r.run)}`);
+  assert(r.run.py.includes('print('), '.py が文字列で入っていない');
+  assert(r.run.raw > 0 && r.run.u.startsWith('data:'), `?raw / ?url が違う: ${JSON.stringify(r.run)}`);
+});
+
 // ---- 中継 ----
 await test('中継: 反映先のエラーとログが、元のソースの行で届く', async (page) => {
   await goto(page, '/pages/bridge.html');
