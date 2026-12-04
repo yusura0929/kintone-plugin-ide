@@ -173,16 +173,18 @@ async function start() {
   // ---- 最初の表示 ----
   const { log } = ide;
   // 空のレコードなら、最小限のファイルだけ置く(中身はほぼ空)
-  if (!ctx.state.sourcePaths().length) {
+  const fresh = !ctx.state.sourcePaths().length;
+  if (fresh) {
     vfs.batch(() => { for (const [p, t] of Object.entries(scaffold(kind, ctx.projectName()))) vfs.write(p, t); });
     if (kind === 'plugin') vfs.write('image/icon.png', await letterIcon(ctx.projectName()));
     log.info(`${KIND_LABEL}の最小限のファイルを置きました。保存すると残ります(サンプルは sample で)`);
-    if (kind === 'plugin') ctx.openIconMaker();
   }
   await ctx.restoreDraft();
   ide.editors.preload();
   const first = ['src/desktop.ts', 'src/desktop.js', 'manifest.json'].find((p) => vfs.isFile(p)) || ctx.state.sourcePaths()[0];
   if (first) ide.open(first);
+  // 新しいプラグインなら、まずアイコンを作る画面を前に出す
+  if (fresh && kind === 'plugin') ctx.openIconMaker();
   if (!(F.kind in ctx.record)) log.warn(`フィールド「${F.kind}」(プラグイン / カスタマイズ)が無いので、プラグインとして開きました`);
   if (sources.from === 'archive') log.info(`${sources.name} を読み込みました。次に保存すると zip で保存し直します`);
   log.ok(`準備ができました(${KIND_LABEL})。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter ${kind === 'plugin' ? 'インストール' : 'アプリに反映'} / Ctrl/Cmd+P ファイルへ移動`);
