@@ -13,6 +13,7 @@ const common = {
   legalComments: 'inline',
   banner: { js: `/* kintone-plugin-ide v${version} (src/ からビルド) */` },
   logLevel: 'info',
+  loader: { '.d.ts': 'text' },
 };
 const builds = [
   { ...common, format: 'esm', outfile: 'dist/index.js', external: ['https://*', 'fflate', 'kintone-plugin-web-signer', 'esbuild-plugin-browser'] },

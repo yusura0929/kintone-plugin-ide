@@ -49,10 +49,5 @@ export function setupMisc(ctx) {
     ctx.updateStatus();
     log.ok(app ? `反映先のアプリを #${app} にしました  /k/${app}/` : '反映先のアプリを外しました');
   }
-  async function history() {
-    const { comments } = await api('/k/v1/record/comments.json', 'GET', { app: appId, record: recordId, order: 'desc', limit: 10 });
-    if (!comments.length) log.info('履歴はまだありません');
-    for (const c of comments) log.plain(`${new Date(c.createdAt).toLocaleString()}  ${c.text.split('\n')[0]}`);
-  }
-  Object.assign(ctx, { bumpVersion, pluginList, pluginApps, pluginUninstall, setTargetApp, history });
+  Object.assign(ctx, { bumpVersion, pluginList, pluginApps, pluginUninstall, setTargetApp });
 }

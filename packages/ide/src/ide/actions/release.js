@@ -1,6 +1,6 @@
 // ビルド → (プラグイン: パッケージ → インストール → 反映先のアプリに追加)/(カスタマイズ: 反映先のアプリに入れる)→ 履歴
 import { F } from '../../config.js';
-import { api, apiError, downloadFile, uploadFile } from '../../kintone/api.js';
+import { api, downloadFile, uploadFile } from '../../kintone/api.js';
 import { install, addToApp, deployCustomize } from '../../kintone/plugin.js';
 import { buildPlugin, buildCustomize } from '../../build/build.js';
 import { generateKey, pack } from 'kintone-plugin-web-signer';
@@ -12,9 +12,6 @@ export function setupRelease(ctx) {
   const { state, log, appId, recordId } = ctx;
   const isPlugin = () => ctx.kind() === 'plugin';
   const fileBase = () => safeName(ctx.projectName()).replace(/\s+/g, '-') || 'project';
-  const comment = async (text) => {
-    try { await api('/k/v1/record/comment.json', 'POST', { app: appId, record: recordId, comment: { text: `${text}\n${location.hostname}` } }); } catch (e) { log.warn(`コメントに履歴を残せませんでした: ${apiError(e)}`); }
-  };
 
   async function buildOnly({ prod = ctx.settings.prod } = {}) {
     if (ctx.settings.typecheck) {
@@ -81,17 +78,15 @@ export function setupRelease(ctx) {
     const t = performance.now();
     const app = ctx.targetApp();
     if (isPlugin()) {
-      const { plugin, id, zipName, manifest } = await buildAndPack(opts);
-      const mode = await install(plugin, id, zipName, log);
-      if (app) await addToApp(app, id, log);
-      await comment(`v${manifest.version} を${mode}しました${app ? `(アプリ #${app} に反映)` : ''} / ${id}`);
+      const { plugin, id, zipName } = await buildAndPack(opts);
+      await install(plugin, id, zipName, log);
+      if (app) await addToApp(app, id, log, { confirm: (t, m) => ctx.confirm(t, m, { ok: '本番に出す', danger: true }) });
       log.ok(`完了 (${((performance.now() - t) / 1000).toFixed(1)} 秒)${app ? `  /k/${app}/` : ''}`);
       return;
     }
     if (!app) throw new Error('反映先のアプリがありません。反映先アプリのフィールドにアプリIDを入れてください(target <アプリID>)');
     const r = await buildAndStore(opts);
-    await deployCustomize(app, { list: r.list, outputs: r.outputs, prefix: fileBase() }, log);
-    await comment(`アプリ #${app} の JS / CSS カスタマイズに反映しました`);
+    if (!(await deployCustomize(app, { list: r.list, outputs: r.outputs, prefix: fileBase() }, log, { confirm: (t, m) => ctx.confirm(t, m, { ok: '本番に出す', danger: true }) }))) return;
     log.ok(`完了 (${((performance.now() - t) / 1000).toFixed(1)} 秒)  /k/${app}/`);
   }
   Object.assign(ctx, { buildOnly, buildAndPack, buildAndStore, buildAndInstall, downloadable });

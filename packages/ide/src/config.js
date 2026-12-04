@@ -24,9 +24,9 @@ export const CONFIG = {
     compilers: {
       svelte: 'https://esm.sh/svelte@:range/compiler?target=es2020&bundle',
       vue: 'https://esm.sh/@vue/compiler-sfc@:range?target=es2020&bundle',
-      sass: 'https://esm.sh/sass@1?target=es2020&bundle',
-      less: 'https://esm.sh/less@4?target=es2020&bundle',
-      yaml: 'https://esm.sh/js-yaml@4?target=es2020&bundle',
+      sass: 'https://esm.sh/sass@1.108.2?target=es2020&bundle',
+      less: 'https://esm.sh/less@4.9.1?target=es2020&bundle',
+      yaml: 'https://esm.sh/js-yaml@4.3.2?target=es2020&bundle',
     },
     npm: 'https://esm.sh',
     registry: 'https://registry.npmjs.org',

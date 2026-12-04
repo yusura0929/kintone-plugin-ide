@@ -264,5 +264,33 @@ export function setupPluginViews(ctx) {
     ide.open('src/fields.ts', { pinned: false });
   }
 
-  Object.assign(ctx, { openSettings, generateFields });
+  // ---------------- アイコンを作る(新しいプラグインを作ったときに開く。icon コマンドでも) ----------------
+  function openIconMaker() {
+    ide.openView({ id: 'plugin-icon', title: 'アイコンを作る', render: (root) => {
+      const name = ctx.projectName();
+      const first = [...(name || 'P')][0];
+      const initial = readJson('.plugin-icon.json', null) || { ...DEFAULT_ICON, mode: 'text', text: first };
+      const done = h('p', { className: 'desc' }, '作らなければ、頭文字のアイコン(今のもの)のまま');
+      root.replaceChildren(h('div', { className: 'wik-form' },
+        h('h2', {}, 'アイコンを作る'),
+        h('p', { className: 'desc' }, 'kintone のプラグイン一覧に出るアイコンです。あとから「プラグインの設定」でも作り直せます'),
+        iconMaker({
+          initial, log,
+          onApply: (bytes, settings) => {
+            const path = readJson('manifest.json', {}).icon || 'image/icon.png';
+            vfs.batch(() => {
+              vfs.write(path, bytes);
+              vfs.write('.plugin-icon.json', json(settings));
+            });
+            done.textContent = `${path} に作りました。保存すると残ります`;
+            log.ok(`アイコンを ${path} に作りました(128×128 PNG)`);
+          },
+        }),
+        done,
+        h('div', { className: 'row', style: { marginTop: '12px' } }, button('閉じる', () => ide.closeView('plugin-icon'))),
+      ));
+    } });
+  }
+
+  Object.assign(ctx, { openSettings, openIconMaker, generateFields });
 }

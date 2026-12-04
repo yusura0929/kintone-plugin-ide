@@ -44,7 +44,6 @@ export function commandsFor(ctx) {
     export: { help: 'ソースを zip で書き出す', run: () => ctx.exportZip() },
     target: { usage: 'target [アプリID]', help: '反映先のアプリを設定(引数なしで外す)', run: ([id]) => ctx.setTargetApp(id ?? '') },
     app: { exclusive: false, help: '反映先のアプリを開く', run: () => { const a = ctx.targetApp(); return a ? window.open(`/k/${a}/`, '_blank') : log.warn('反映先のアプリが未設定です(target <id>)'); } },
-    history: { help: '反映の履歴(レコードのコメント)', run: () => ctx.history() },
     set: {
       exclusive: false, usage: 'set <prod|typecheck|format|watch> <on|off>', help: '設定を切り替える(下のバーでも切り替えられる)',
       run: ([k, v]) => {
@@ -58,6 +57,7 @@ export function commandsFor(ctx) {
     fields: { usage: 'fields [アプリID]', help: 'アプリのフォームから src/fields.ts を作る(レコードの型・フィールドコード)', run: ([a]) => ctx.generateFields(a) },
     // プラグインだけ
     pack: { help: 'ビルドしてパッケージ(レコードに保存)', run: plugin ? () => ctx.buildAndPack() : pluginOnly('pack') },
+    icon: { help: 'プラグインのアイコンを作る', run: () => ctx.openIconMaker() },
     version: { usage: 'version <patch|minor|major|x.y.z>', help: 'manifest.json と package.json のバージョンを上げる', run: plugin ? ([k]) => ctx.bumpVersion(k || 'patch') : pluginOnly('version') },
     plugin: {
       usage: 'plugin <ls|apps|rm|config>', help: 'インストール済み一覧 / 追加しているアプリ / アンインストール / 反映先のアプリでの設定画面を開く',
@@ -75,6 +75,6 @@ export function commandsFor(ctx) {
       },
     },
   };
-  if (!plugin) { delete cmds.pack; delete cmds.version; delete cmds.plugin; }
+  if (!plugin) { delete cmds.pack; delete cmds.version; delete cmds.plugin; delete cmds.icon; }
   return cmds;
 }

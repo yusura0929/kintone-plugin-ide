@@ -24,13 +24,27 @@ export async function deployApp(app) {
   throw new Error('反映が終わりませんでした');
 }
 
-export async function addToApp(app, id, log) {
+// アプリの設定に、まだ本番に出していない変更があるか(preview と本番の revision を比べる)。
+// 「アプリを更新」はそれも一緒に本番に出すので、先に聞くために使う。
+export async function hasPendingChanges(app) {
+  try {
+    const [live, preview] = await Promise.all([
+      api('/k/v1/app/settings.json', 'GET', { app }),
+      api('/k/v1/preview/app/settings.json', 'GET', { app }),
+    ]);
+    return String(live.revision) !== String(preview.revision);
+  } catch { return false; }
+}
+const pendingMessage = (app) => [`アプリ ${app} に、本番に出していない変更があります`, 'アプリの設定で保存しただけの変更(フォームや一覧など)も、一緒に本番に出ます。続けますか?'];
+
+// プラグインをアプリに入れる。もう入っていれば何もしない(プラグインの更新は、アプリを更新しなくても効く)
+export async function addToApp(app, id, log, { confirm } = {}) {
   try {
     const { plugins } = await api('/k/v1/preview/app/plugins.json', 'GET', { app });
-    if (!plugins.some((p) => p.id === id)) {
-      await api('/k/v1/preview/app/plugins.json', 'POST', { app, ids: [id] });
-      log.info(`アプリ ${app} にプラグインを追加しました`);
-    }
+    if (plugins.some((p) => p.id === id)) { log.info(`アプリ ${app} にはもう入っています(更新はそのまま効きます)  /k/${app}/`); return; }
+    if (confirm && (await hasPendingChanges(app)) && !(await confirm(...pendingMessage(app)))) { log.warn(`アプリ ${app} への追加はやめました`); return; }
+    await api('/k/v1/preview/app/plugins.json', 'POST', { app, ids: [id] });
+    log.info(`アプリ ${app} にプラグインを追加しました`);
     await deployApp(app);
     log.ok(`反映先のアプリに反映しました  /k/${app}/`);
   } catch (e) { throw new Error(`反映先のアプリ(${app})への反映に失敗しました: ${apiError(e)}`); }
@@ -39,7 +53,8 @@ export async function addToApp(app, id, log) {
 // JS / CSS カスタマイズとして反映する。list は buildCustomize の結果({ url } か { name })。
 // アプリにほかのファイルや URL が入っていれば、それは残して前に置く(ライブラリが先に読まれるように)。
 const MIME = { js: 'text/javascript', css: 'text/css' };
-export async function deployCustomize(app, { list, outputs, prefix }, log) {
+export async function deployCustomize(app, { list, outputs, prefix }, log, { confirm } = {}) {
+  if (confirm && (await hasPendingChanges(app)) && !(await confirm(...pendingMessage(app)))) { log.warn(`アプリ ${app} への反映はやめました`); return false; }
   const cur = await api('/k/v1/preview/app/customize.json', 'GET', { app });
   const ours = new Set();
   const next = { desktop: { js: [], css: [] }, mobile: { js: [], css: [] } };
@@ -68,4 +83,5 @@ export async function deployCustomize(app, { list, outputs, prefix }, log) {
   log.info(`アプリ ${app} の JS / CSS を置き換えました(${n} 個。ほかのファイルはそのまま)`);
   await deployApp(app);
   log.ok(`アプリに反映しました  /k/${app}/`);
+  return true;
 }

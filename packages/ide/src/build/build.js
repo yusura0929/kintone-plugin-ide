@@ -34,7 +34,8 @@ export async function validateManifest(manifest, outputs, log) {
       maxFileSize: (max, p) => !outputs.has(normalize(p)) || outputs.get(normalize(p)).length <= max,
       fileExists: (p) => outputs.has(normalize(p)),
     });
-    for (const w of r.warnings || []) log.warn(`manifest.json: ${w.message}`);
+    // homepage_url は任意なので、無いという警告は出さない
+    for (const w of r.warnings || []) if (!/homepage_url/.test(w.message)) log.warn(`manifest.json: ${w.message}`);
     if (!r.valid) {
       for (const e of r.errors || []) log.error(`manifest.json${e.instancePath || ''}: ${e.message}`);
       throw new Error('manifest.json の検証に失敗しました');
@@ -86,9 +87,12 @@ async function createBundler(files, log, { prod = false, vendor } = {}) {
     }).catch((e) => e);
     for (const w of r.warnings || []) log.warn(fmtMsg(w));
     if (r.errors && r.errors.length) { r.errors.forEach((er) => log.error(fmtMsg(er))); throw new Error(`${entry} のビルドに失敗しました`); }
-    const file = r.outputFiles.find((f) => f.path.endsWith(out.endsWith('.css') ? '.css' : '.js'));
+    const isCss = out.endsWith('.css');
+    const file = r.outputFiles.find((f) => f.path.endsWith(isCss ? '.css' : '.js'));
+    // JS から import した CSS は、esbuild が別ファイルとして出す
+    const css = isCss ? null : r.outputFiles.find((f) => f.path.endsWith('.css') && f.contents.length);
     log.ok(`${entry} → ${out} (${kb(file.contents.length)}, ${Math.round(performance.now() - t)} ms${prod ? ', 本番' : ''})`);
-    return file.contents;
+    return { contents: file.contents, css: css ? css.contents : null };
   };
 }
 
@@ -97,14 +101,33 @@ async function createBundler(files, log, { prod = false, vendor } = {}) {
  * npm のパッケージは esbuild がバンドルするので、js/*.js の中に入る(node_modules/ そのものは入らない)。
  */
 export async function buildPlugin(files, log, opts = {}) {
-  const manifest = readManifest(files);
-  const outputs = new Map();
+  let manifest = readManifest(files);
+  const outputs = new Map(), importedCss = [];
   const bundle = await createBundler(files, log, opts);
   for (const out of sourceList(manifest)) {
     if (files.has(out) && !isVendor(out)) { outputs.set(out, toBytes(files.get(out))); continue; }
     const entry = (out.endsWith('.js') || out.endsWith('.css')) && entryCandidates(out).find((p) => files.has(p));
     if (!entry) throw new Error(`manifest.json の "${out}" がありません${/\.(js|css)$/.test(out) ? `(${entryCandidates(out).join(' / ')} も無し)` : ''}`);
-    outputs.set(out, await bundle(entry, out));
+    const b = await bundle(entry, out);
+    outputs.set(out, b.contents);
+    if (b.css) importedCss.push([out, b.css]);
+  }
+  // JS から import した CSS: css/<名前>.css に置いて、manifest の同じ場所の css に足す(ソースの manifest.json は変えない)
+  if (importedCss.length) {
+    const m = structuredClone(manifest);
+    for (const [out, css] of importedCss) {
+      const name = `css/${out.split('/').pop().replace(/\.js$/, '')}.css`;
+      let cssName = name;
+      for (let i = 2; outputs.has(cssName); i++) cssName = name.replace(/\.css$/, `-${i}.css`);
+      outputs.set(cssName, css);
+      for (const where of ['desktop', 'mobile', 'config']) {
+        if (!(m[where]?.js || []).some((f) => normalize(f) === out)) continue;
+        m[where].css = [...(m[where].css || []), cssName];
+      }
+      log.info(`${out} が import した CSS を ${cssName} に出しました`);
+    }
+    outputs.set('manifest.json', new TextEncoder().encode(JSON.stringify(m, null, 2)));
+    manifest = m;
   }
   await validateManifest(manifest, outputs, log);
   const entries = {}; for (const [k, v] of outputs) entries[k] = v;
@@ -144,8 +167,18 @@ export async function buildCustomize(files, log, opts = {}) {
         let name = `${base}.${kind}`;
         for (let i = 2; used.has(name); i++) name = `${base}-${i}.${kind}`;
         used.add(name);
-        outputs.set(name, await bundle(entry, `${kind}/${name}`));
+        const b = await bundle(entry, `${kind}/${name}`);
+        outputs.set(name, b.contents);
         list[where][kind].push({ name });
+        // JS から import した CSS は、同じ名前の .css にしてアプリの CSS に足す
+        if (b.css) {
+          let cssName = `${base}.css`;
+          for (let i = 2; used.has(cssName); i++) cssName = `${base}-${i}.css`;
+          used.add(cssName);
+          outputs.set(cssName, b.css);
+          list[where].css.push({ name: cssName });
+          log.info(`${entry} が import した CSS を ${cssName} に出しました`);
+        }
       }
     }
   }

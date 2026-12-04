@@ -1,6 +1,7 @@
 // IDE を組み立てる。画面(ツリー・エディタ・ターミナル)は web-ide-kit。
 // ここでは kintone のレコードとのやりとり(読み込み・保存・パッケージ・インストール)をつなぐ。
 import { CONFIG, F, NODE_MODULES } from '../config.js';
+import KINTONE_EXTRA_DTS from '../kintone/extra.d.ts';
 import { loadKit } from '../deps.js';
 import { api, canInstall } from '../kintone/api.js';
 import { loadSettings, saveSettings } from '../util/settings.js';
@@ -77,7 +78,11 @@ async function start() {
     },
     typescript: {
       // kintone の型(@kintone/dts-gen)
-      extraLibs: [{ url: CONFIG.CDN.kintoneDts, path: 'node_modules/@types/kintone/index.d.ts' }],
+      extraLibs: [
+        { url: CONFIG.CDN.kintoneDts, path: 'node_modules/@types/kintone/index.d.ts' },
+        // dts-gen にまだ無い新しい API
+        { content: KINTONE_EXTRA_DTS, path: 'node_modules/@types/kintone/extra.d.ts' },
+      ],
     },
     actions: [
       { id: 'settings', label: `${KIND_LABEL}の設定`, exclusive: false, run: () => ctx.openSettings() },
@@ -172,6 +177,7 @@ async function start() {
     vfs.batch(() => { for (const [p, t] of Object.entries(scaffold(kind, ctx.projectName()))) vfs.write(p, t); });
     if (kind === 'plugin') vfs.write('image/icon.png', await letterIcon(ctx.projectName()));
     log.info(`${KIND_LABEL}の最小限のファイルを置きました。保存すると残ります(サンプルは sample で)`);
+    if (kind === 'plugin') ctx.openIconMaker();
   }
   await ctx.restoreDraft();
   ide.editors.preload();
