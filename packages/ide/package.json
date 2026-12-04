@@ -1,6 +1,6 @@
 {
   "name": "kintone-plugin-ide",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "kintone のレコードをプラグインの開発環境にする。エディタ・ツリー・ターミナル・npm・ビルド・署名・インストール(またはJS/CSSカスタマイズへの反映)をブラウザだけで",
   "type": "module",
   "main": "./dist/index.js",
@@ -29,7 +29,7 @@
     "prepublishOnly": "npm run build && npm test"
   },
   "dependencies": {
-    "esbuild-plugin-browser": "^0.1.0",
+    "esbuild-plugin-browser": "^0.2.0",
     "fflate": "^0.8.2",
     "kintone-plugin-web-signer": "^0.1.0"
   },

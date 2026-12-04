@@ -3,6 +3,7 @@ import { downloadBlob } from '../util/dom.js';
 import { normalize } from '../util/path.js';
 import { saveSettings } from '../util/settings.js';
 import { SAMPLES } from './sample.js';
+import { forgetPin, clearCdnCache } from '../secure/fetch.js';
 
 export function commandsFor(ctx) {
   const { log, settings } = ctx;
@@ -53,6 +54,23 @@ export function commandsFor(ctx) {
       },
     },
     save: { help: '保存(Ctrl/Cmd+S)', run: () => ctx.save() },
+    trust: {
+      usage: 'trust <URL>', help: '覚えている CDN のファイルのハッシュを捨てて、次に読んだときのものを覚え直す(中身が変わって止まったとき)',
+      run: async ([url]) => {
+        if (!url || !/^https:\/\//.test(url)) return log.error('trust <URL>(止まったときのメッセージに出ている URL)');
+        await forgetPin(url);
+        log.ok(`${url} のハッシュを捨てました。次に読んだときのものを覚えます`);
+      },
+    },
+    cache: {
+      usage: 'cache clear', help: '手元に置いた CDN のファイル(照合済み)を消す。次に開くときに取り直す',
+      run: async ([a]) => {
+        if (a !== 'clear') return log.error('cache clear');
+        await clearCdnCache();
+        if (typeof caches !== 'undefined') await caches.delete('web-ide-kit:cdn:v1').catch(() => {});
+        log.ok('手元に置いた CDN のファイルを消しました(覚えたハッシュはそのまま)');
+      },
+    },
     settings: { exclusive: false, help: plugin ? 'プラグインの設定(名前・説明・バージョン・アイコン・設定画面の項目)' : 'カスタマイズの設定(入口のファイル・反映先)', run: () => ctx.openSettings() },
     fields: { usage: 'fields [アプリID]', help: 'アプリのフォームから src/fields.ts を作る(レコードの型・フィールドコード)', run: ([a]) => ctx.generateFields(a) },
     // プラグインだけ

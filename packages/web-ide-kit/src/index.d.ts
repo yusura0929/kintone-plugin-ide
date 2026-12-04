@@ -52,6 +52,10 @@ export interface IDEOptions {
   theme?: string;
   yamlSchemas?: { uri: string; fileMatch: string[]; schema?: unknown }[];
   prettier?: Record<string, unknown>;
+  /** where dist/ is served from (required when the kit is loaded from a blob: URL, e.g. dist/bundle.js after checking its hash) */
+  base?: string;
+  /** how to load CDN modules used by the editor (Prettier). Default: import(). Pass one that checks hashes first */
+  importModule?: (url: string) => Promise<any>;
   cdn?: { icons?: string; types?: string; themes?: string; extras?: Record<string, unknown> };
   open?: string;
   followActive?: boolean;

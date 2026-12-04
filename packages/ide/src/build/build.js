@@ -1,12 +1,10 @@
 // manifest.json を読んで、必要なファイルをビルドし、contents.zip を作る
 import { zipSync } from 'fflate';
-import { loadEsbuild, loadValidator, loadCompiler } from '../deps.js';
-import { browserPlugin } from 'esbuild-plugin-browser';
+import { getSandbox } from '../sandbox/host.js';
 import { readPackageJson } from '../npm/registry.js';
 import { kb, toBytes } from '../util/bytes.js';
 import { normalize, isVendor } from '../util/path.js';
 import { pkgDir, subFile } from '../npm/vendor.js';
-import { idbGet, idbSet } from '../util/idb.js';
 import { CONFIG } from '../config.js';
 import { isBinary } from '../util/bytes.js';
 
@@ -28,12 +26,10 @@ const fmtMsg = (m) => (m.location ? `${m.location.file.replace(/^vfs:/, '')}:${m
 
 export async function validateManifest(manifest, outputs, log) {
   try {
-    const validate = await loadValidator();
-    const r = validate(manifest, {
-      relativePath: (p) => outputs.has(normalize(p)),
-      maxFileSize: (max, p) => !outputs.has(normalize(p)) || outputs.get(normalize(p)).length <= max,
-      fileExists: (p) => outputs.has(normalize(p)),
-    });
+    // 検証のライブラリも sandbox の中で動かす。渡すのはできあがったファイルの名前と大きさだけ
+    const sandbox = await getSandbox({ log });
+    const sizes = {}; for (const [k, v] of outputs) sizes[normalize(k)] = v.length;
+    const r = await sandbox.call('validate', { manifest, sizes });
     // homepage_url は任意なので、無いという警告は出さない
     for (const w of r.warnings || []) if (!/homepage_url/.test(w.message)) log.warn(`manifest.json: ${w.message}`);
     if (!r.valid) {
@@ -42,7 +38,7 @@ export async function validateManifest(manifest, outputs, log) {
     }
     log.ok('manifest.json の検証: OK');
   } catch (e) {
-    if (/検証に失敗/.test(e.message)) throw e;
+    if (/検証に失敗/.test(e.message) || e.name === 'IntegrityError' || /照合|違うので/.test(e.message)) throw e;
     log.warn(`manifest.json の検証をスキップしました (${e.message})`);
   }
 }
@@ -56,44 +52,42 @@ export function readManifest(files) {
 }
 
 // esbuild で1つずつ束ねる道具。entry(src/...)→ out(js/... / css/...)
+// esbuild とコンパイラは sandbox の iframe の中で動く。ファイルはその時点の写しを渡し、
+// npm のパッケージは node_modules/ に置いたものを使う(無ければ取ってきて置く: vendor)
+let sessionSeq = 0;
 async function createBundler(files, log, { prod = false, vendor } = {}) {
-  const es = await loadEsbuild();
-  // IDE のファイルは文字列(バイナリは "base64:...")。プラグインには Uint8Array で見せる
-  const source = { has: (p) => files.has(p), get: (p) => { const t = files.get(p); return t !== undefined && isBinary(t) ? toBytes(t) : t; } };
-  // npm のパッケージは node_modules/ に置いたものを使う。無ければ取ってきて置く(vendor)
   const resolvePackage = async (name, sub) => {
     const target = sub ? subFile(name, sub) : `${pkgDir(name)}index.mjs`;
-    if (files.has(target)) return target;
-    return vendor ? vendor(name, sub) : null;
+    let path = files.has(target) ? target : vendor ? await vendor(name, sub) : null;
+    if (!path) return null;
+    const t = files.get(path);
+    return { path, text: t !== undefined && isBinary(t) ? toBytes(t) : t };
   };
-  const plugin = () => browserPlugin({
-    files: source, esbuild: es, prod, cdn: CONFIG.CDN.npm, resolvePackage,
-    dependencies: readPackageJson(files).dependencies,
-    transform: { load: loadCompiler },
-    cache: { get: idbGet, set: idbSet },
+  const sandbox = await getSandbox({
     log: { info: log.info, warn: (t) => log.warn(/package\.json にありません/.test(t) ? `${t}。npm install で node_modules に入ります` : t) },
   });
-  return async function bundle(entry, out) {
+  // IDE のファイルは文字列(バイナリは "base64:...")。sandbox には Uint8Array で渡す。node_modules は使うときに頼まれて渡す
+  const snapshot = [];
+  for (const p of files.keys()) {
+    if (isVendor(p)) continue;
+    const t = files.get(p);
+    snapshot.push([p, t !== undefined && isBinary(t) ? toBytes(t) : t]);
+  }
+  for (const p of files.keys()) if (isVendor(p) && /\/package\.json$/.test(p)) snapshot.push([p, files.get(p)]);
+  const session = `s${++sessionSeq}`;
+  sandbox.resolvers.set(session, resolvePackage);
+  await sandbox.call('session', { id: session, files: snapshot });
+  const dependencies = readPackageJson(files).dependencies;
+  const bundle = async function bundle(entry, out) {
     const t = performance.now();
-    const r = await es.build({
-      entryPoints: [entry], bundle: true, write: false, outfile: out,
-      format: 'iife', target: 'es2020', charset: 'utf8', logLevel: 'silent',
-      minify: prod, sourcemap: prod ? false : 'inline', legalComments: prod ? 'none' : 'inline',
-      define: {
-        'process.env.NODE_ENV': JSON.stringify(prod ? 'production' : 'development'),
-        __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
-      },
-      plugins: [plugin()],
-    }).catch((e) => e);
+    const r = await sandbox.call('bundle', { session, entry, out, prod, dependencies, cdn: CONFIG.CDN.npm });
     for (const w of r.warnings || []) log.warn(fmtMsg(w));
     if (r.errors && r.errors.length) { r.errors.forEach((er) => log.error(fmtMsg(er))); throw new Error(`${entry} のビルドに失敗しました`); }
-    const isCss = out.endsWith('.css');
-    const file = r.outputFiles.find((f) => f.path.endsWith(isCss ? '.css' : '.js'));
-    // JS から import した CSS は、esbuild が別ファイルとして出す
-    const css = isCss ? null : r.outputFiles.find((f) => f.path.endsWith('.css') && f.contents.length);
-    log.ok(`${entry} → ${out} (${kb(file.contents.length)}, ${Math.round(performance.now() - t)} ms${prod ? ', 本番' : ''})`);
-    return { contents: file.contents, css: css ? css.contents : null };
+    log.ok(`${entry} → ${out} (${kb(r.contents.length)}, ${Math.round(performance.now() - t)} ms${prod ? ', 本番' : ''})`);
+    return { contents: r.contents, css: r.css };
   };
+  bundle.end = () => { sandbox.resolvers.delete(session); sandbox.call('endSession', { id: session }).catch(() => {}); };
+  return bundle;
 }
 
 /**
@@ -104,6 +98,7 @@ export async function buildPlugin(files, log, opts = {}) {
   let manifest = readManifest(files);
   const outputs = new Map(), importedCss = [];
   const bundle = await createBundler(files, log, opts);
+  try {
   for (const out of sourceList(manifest)) {
     if (files.has(out) && !isVendor(out)) { outputs.set(out, toBytes(files.get(out))); continue; }
     const entry = (out.endsWith('.js') || out.endsWith('.css')) && entryCandidates(out).find((p) => files.has(p));
@@ -129,6 +124,7 @@ export async function buildPlugin(files, log, opts = {}) {
     outputs.set('manifest.json', new TextEncoder().encode(JSON.stringify(m, null, 2)));
     manifest = m;
   }
+  } finally { bundle.end(); }
   await validateManifest(manifest, outputs, log);
   const entries = {}; for (const [k, v] of outputs) entries[k] = v;
   return { manifest, contentsZip: zipSync(entries, { level: 9 }), outputs };
@@ -156,6 +152,7 @@ export async function buildCustomize(files, log, opts = {}) {
   const outputs = new Map();
   const list = { desktop: { js: [], css: [] }, mobile: { js: [], css: [] } };
   const used = new Set();
+  try {
   for (const where of ['desktop', 'mobile']) {
     for (const kind of ['js', 'css']) {
       for (const item of config[where][kind]) {
@@ -182,6 +179,7 @@ export async function buildCustomize(files, log, opts = {}) {
       }
     }
   }
+  } finally { bundle.end(); }
   if (!outputs.size && !Object.values(list).some((w) => w.js.length || w.css.length)) throw new Error(`${CUSTOMIZE_JSON} に入口がありません`);
   return { config, outputs, list };
 }

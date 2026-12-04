@@ -42,6 +42,7 @@ const result = await esbuild.build({
 | `cache` | `get` / `set`(非同期でいい)。バージョンが確定した URL だけを入れる |
 | `prod` | 本番向け(Sass / Less の圧縮、Svelte / Vue の本番モード) |
 | `log` | `{ info, warn }` |
+| `fetch` | CDN から取るときの `fetch`。中身のハッシュを確かめるものに差し替えるなど |
 
 相対 import は拡張子を省ける(`.ts` / `.tsx` / `.js` / `.svelte.ts` / `index.*` を探す)。`./foo.js` と書いて `foo.ts` を指す書き方も通る。
 

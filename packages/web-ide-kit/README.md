@@ -13,7 +13,7 @@ Most in-browser IDEs with a file tree and a terminal run Node.js through WebCont
 - Monaco's own UI in your language (`locale: 'ja'`, `'ko'`, `'zh-cn'`, `'de'`, …)
 
 ```js
-import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.3.0/dist/index.js';
+import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.0/dist/index.js';
 
 const vfs = new VFS([
   ['package.json', JSON.stringify({ dependencies: { dayjs: '^1.11.0' } })],
@@ -31,6 +31,21 @@ ide.open('src/main.ts');
 
 Load it from **jsDelivr** (the files as published): the workers, CSS and fonts are fetched next to `dist/index.js`, and the language workers are started from a blob so a CDN origin works.
 
+### Checking what comes from the CDN
+
+The hashes (sha384) of the workers, the CSS and the TypeScript build used by the Vue / Svelte worker are built into the kit. Each one is checked before it runs — a worker that doesn't match is not started — and checked files are kept in Cache Storage, so later starts don't download them again.
+
+To check the kit itself too, use `dist/bundle.js` (the same code in one file, no chunks) and pin its hash (listed in `dist/integrity.json`):
+
+```js
+const base = 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.0/dist/';
+const res = await fetch(base + 'bundle.js', { integrity: 'sha384-…' }); // the browser rejects a different file
+const kit = await import(URL.createObjectURL(new Blob([await res.text()], { type: 'text/javascript' })));
+const ide = await kit.createIDE({ base, vfs });
+```
+
+`importModule` lets you check Prettier (loaded from esm.sh on first format) the same way.
+
 ## Options (`createIDE`)
 
 | option | |
@@ -47,6 +62,8 @@ Load it from **jsDelivr** (the files as published): the workers, CSS and fonts a
 | `isVendor` | `(path) => boolean`: read-only, generated files (e.g. `node_modules`) — not saved, not type-checked |
 | `saved` | the saved state for "modified" marks (default: the files at start) |
 | `typescript` | `{ compilerOptions, extraLibs: [{ path, url \| content }], acquireTypes }` |
+| `base` | where `dist/` is served from (needed when loading `bundle.js` from a blob) |
+| `importModule` | `(url) => Promise<module>`: how Prettier is loaded (default `import()`) |
 | `theme` | initial color theme (`'dark'`, `'light'`, `'hc-black'`, `'Dracula'`, `'GitHub Light'`, …) |
 | `beforeClose` / `onClose` / `onChange` | hooks |
 
@@ -54,7 +71,7 @@ The returned `ide` has `vfs`, `monaco`, `open(path, { line })`, `log.{info,ok,wa
 
 ## Size
 
-`dist/index.js` is ~1 KB; everything else loads on `createIDE`. The Vue / Svelte worker loads TypeScript from jsDelivr the first time a `.vue` or `.svelte` file exists.
+`dist/index.js` is ~1 KB; everything else loads on `createIDE`. `dist/bundle.js` (one file) is ~7 MB. The Vue / Svelte worker loads TypeScript from jsDelivr the first time a `.vue` or `.svelte` file exists.
 
 ## Limits
 

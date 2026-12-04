@@ -4,8 +4,9 @@
 //   node_modules/<name>/<sub>.mjs      "dayjs/plugin/utc" のようなサブパス(使った時に取ってくる)
 // 取ってきたものは IndexedDB に name@version 単位でキャッシュするので、2回目からは通信しない。
 import { NODE_MODULES } from '../config.js';
-import { httpPlugin, SHARED_RUNTIMES } from 'esbuild-plugin-browser';
-import { loadEsbuild } from '../deps.js';
+import { SHARED_RUNTIMES } from 'esbuild-plugin-browser';
+import { getSandbox } from '../sandbox/host.js';
+import { fetchTextVerified } from '../secure/fetch.js';
 import { idbGet, idbSet } from '../util/idb.js';
 import { npmUrl } from './registry.js';
 
@@ -21,13 +22,10 @@ async function exactVersion(name, range) {
   return m ? m[1] : range;
 }
 
+// esm.sh のモジュールを1ファイルにまとめる(esbuild は sandbox の中。取ってくる中身は版が決まった URL ごとに照合)
 async function bundle(url, log) {
-  const es = await loadEsbuild();
-  const r = await es.build({
-    entryPoints: [url], bundle: true, write: false, format: 'esm', target: 'es2020',
-    logLevel: 'silent', legalComments: 'inline', plugins: [httpPlugin({ log, cache: { get: idbGet, set: idbSet } })],
-  });
-  return r.outputFiles[0].text;
+  const sandbox = await getSandbox({ log });
+  return sandbox.call('bundleUrl', { url });
 }
 
 // → [[path, text], ...]
@@ -59,9 +57,8 @@ export async function fetchSubpath(name, version, sub, log) {
   if (text === undefined) {
     log.info(`${name}${sub} を取得しています...`);
     if (/\.css$/.test(sub)) {
-      const res = await fetch(npmUrl(name, version, sub));
-      if (!res.ok) throw new Error(`${name}${sub} を取得できません (${res.status})`);
-      text = await res.text();
+      text = await fetchTextVerified(npmUrl(name, version, sub), { log }); // 版が決まった URL なので、初回のハッシュを覚えて照合
+
     } else text = await bundle(npmUrl(name, version, sub), log);
     await idbSet(key, text);
   }

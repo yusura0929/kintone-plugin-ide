@@ -24,6 +24,8 @@ export interface SetupOptions {
   kind?: { plugin?: string; customize?: string };
   /** 外部ライブラリの URL を差し替える(社内に置いたものを使う場合など) */
   cdn?: Record<string, unknown>;
+  /** cdn で変えた URL のハッシュ({ URL: 'sha384-...' })。無ければ初めて読んだときのハッシュを覚えて照合する */
+  integrity?: Record<string, string>;
 }
 
 export interface IDEHandle {

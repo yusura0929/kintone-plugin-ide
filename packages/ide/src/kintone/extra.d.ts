@@ -1,6 +1,43 @@
 // kintone JavaScript API のうち、@kintone/dts-gen の kintone.d.ts にまだ無いもの(cybozu developer network の一覧から)。
 // 引数と戻り値は API ごとに違うので any にしてある(補完と説明のため)。詳しくは https://cybozu.dev/ja/kintone/docs/js-api
 declare namespace kintone {
+  type HexColor = string;
+  type StyleValue<T> = T | 'DEFAULT';
+  /** フィールドのスタイル(各プロパティに 'DEFAULT' で個別に解除) */
+  interface FieldStyleConfig {
+    /** フィールドのコンテンツ */
+    content?: { backgroundColor?: StyleValue<HexColor>; color?: StyleValue<HexColor>; fontWeight?: StyleValue<'normal' | 'bold'>; textDecoration?: StyleValue<'none' | 'underline' | 'line-through'>; borderColor?: StyleValue<HexColor> };
+    /** フィールドの背景 */
+    background?: { backgroundColor?: StyleValue<HexColor> };
+    /** フィールド名 */
+    label?: { color?: StyleValue<HexColor>; fontWeight?: StyleValue<'normal' | 'bold'>; textDecoration?: StyleValue<'none' | 'underline' | 'line-through'> };
+  }
+  interface ConfirmDialogConfig {
+    title?: string;
+    /** \n は改行になる */
+    body?: string;
+    showOkButton?: boolean;
+    okButtonText?: string;
+    showCancelButton?: boolean;
+    cancelButtonText?: string;
+    /** false なら Esc でも閉じない */
+    showCloseButton?: boolean;
+  }
+  interface DialogConfig {
+    title?: string;
+    /** そのまま入るので、必要ならサニタイズする */
+    body?: HTMLElement;
+    showOkButton?: boolean;
+    okButtonText?: string;
+    showCancelButton?: boolean;
+    cancelButtonText?: string;
+    showCloseButton?: boolean;
+    /** 閉じる前に呼ばれる。false(か false になる Promise)を返すと閉じない */
+    beforeClose?: (action: 'OK' | 'CANCEL' | 'CLOSE') => boolean | void | Promise<boolean | void>;
+  }
+  /** REST API(フォームのフィールド)の properties と同じ形 */
+  interface FormFieldProperty { type: string; code: string; label: string; [key: string]: any }
+
   /** 画面の種類を取得する */
   function getPageType(...args: any[]): any;
   /** ほかのサービスを使えるかを取得する */
@@ -22,11 +59,11 @@ declare namespace kintone {
   /** 新しいデザインの UI かを取得する */
   function isRevampedUI(...args: any[]): any;
   /** 確認ダイアログを表示する */
-  function showConfirmDialog(...args: any[]): any;
+  function showConfirmDialog(config: ConfirmDialogConfig): Promise<'OK' | 'CANCEL' | 'CLOSE'>;
   /** ダイアログを作る */
-  function createDialog(...args: any[]): any;
+  function createDialog(config: DialogConfig): Promise<{ show(): Promise<'OK' | 'CANCEL' | 'CLOSE' | 'FUNCTION'>; close(): void }>;
   /** 画面上部にメッセージを表示する */
-  function showNotification(...args: any[]): any;
+  function showNotification(type: 'ERROR' | 'SUCCESS' | 'INFO', message: string): Promise<void>;
   /** kintone の画面の URL を作る */
   function buildPageUrl(...args: any[]): any;
   /** キーボードショートカットを設定する */
@@ -39,7 +76,7 @@ declare namespace kintone {
     /** アプリの情報を取得する */
     function get(...args: any[]): any;
     /** フォームのフィールドをまとめて取得する */
-    function getFormFields(...args: any[]): any;
+    function getFormFields(): Promise<Record<string, FormFieldProperty>>;
     /** フォームのレイアウトを取得する */
     function getFormLayout(...args: any[]): any;
     /** テスト環境かどうかを取得する */
@@ -120,7 +157,7 @@ declare namespace kintone {
       /** グループフィールドが開いているかを取得する */
       function isGroupFieldOpen(...args: any[]): any;
       /** フィールドのスタイルを変更する */
-      function setFieldStyle(...args: any[]): any;
+      function setFieldStyle(fieldCode: string, config: FieldStyleConfig | 'DEFAULT'): Promise<void>;
       /** フィールドのスタイルを取得する */
       function getFieldStyle(...args: any[]): any;
       /** 再利用ボタンの表示/非表示を変更する */
@@ -173,7 +210,7 @@ declare namespace kintone {
     /** ダイアログを作る(モバイル) */
     function createBottomSheet(...args: any[]): any;
     /** 画面上部にメッセージを表示する(モバイル) */
-    function showNotification(...args: any[]): any;
+    function showNotification(type: 'ERROR' | 'SUCCESS' | 'INFO', message: string): Promise<void>;
     /** ローディングの表示/非表示を変更する(モバイル) */
     function showLoading(state: 'VISIBLE' | 'HIDDEN'): Promise<void>;
   }
@@ -221,7 +258,7 @@ declare namespace kintone {
         /** グループフィールドが開いているかを取得する(モバイル) */
         function isGroupFieldOpen(...args: any[]): any;
         /** フィールドのスタイルを変更する(モバイル) */
-        function setFieldStyle(...args: any[]): any;
+        function setFieldStyle(fieldCode: string, config: FieldStyleConfig | 'DEFAULT'): Promise<void>;
         /** フィールドのスタイルを取得する(モバイル) */
         function getFieldStyle(...args: any[]): any;
         /** 編集ボタンの表示/非表示を変更する(モバイル) */

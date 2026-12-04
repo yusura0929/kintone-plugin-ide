@@ -2,7 +2,7 @@
 // ここでは kintone のレコードとのやりとり(読み込み・保存・パッケージ・インストール)をつなぐ。
 import { CONFIG, F, NODE_MODULES } from '../config.js';
 import KINTONE_EXTRA_DTS from '../kintone/extra.d.ts';
-import { loadKit } from '../deps.js';
+import { loadKit, kitBase, loadKintoneDts, importModule } from '../deps.js';
 import { api, canInstall } from '../kintone/api.js';
 import { loadSettings, saveSettings } from '../util/settings.js';
 import { downloadBlob } from '../util/dom.js';
@@ -28,7 +28,8 @@ export function openIDE() {
 async function start() {
   const appId = kintone.app.getId();
   const recordId = kintone.app.record.getId();
-  const { createIDE, VFS } = await loadKit();
+  // 画面と kintone の型を、ハッシュを照合してから読む
+  const [{ createIDE, VFS }, kintoneDts] = await Promise.all([loadKit(), loadKintoneDts()]);
   const ctx = {
     appId, recordId,
     draftKey: `kintone-plugin-ide:draft:${location.host}:${appId}:${recordId}`,
@@ -70,6 +71,8 @@ async function start() {
 
   const ide = await createIDE({
     vfs,
+    base: kitBase(),
+    importModule, // Prettier など(初回のハッシュを覚えて照合)
     locale: 'ja',
     isVendor,
     title: () => {
@@ -79,7 +82,7 @@ async function start() {
     typescript: {
       // kintone の型(@kintone/dts-gen)
       extraLibs: [
-        { url: CONFIG.CDN.kintoneDts, path: 'node_modules/@types/kintone/index.d.ts' },
+        { content: kintoneDts, path: 'node_modules/@types/kintone/index.d.ts' },
         // dts-gen にまだ無い新しい API
         { content: KINTONE_EXTRA_DTS, path: 'node_modules/@types/kintone/extra.d.ts' },
       ],
@@ -191,6 +194,7 @@ async function start() {
   if (!canInstall()) log.warn(`${location.hostname} は INSTALL_HOSTS に無いので、インストールはできません(パッケージとダウンロードはできます)`);
   // package.json の通りに node_modules をそろえる(2回目からはブラウザのキャッシュから)
   ide.run(() => ctx.npmRestore({ quiet: true }));
+  ctx.checkFieldsFresh();
   window.__kintonePluginIDE = ctx;
   return ctx;
 }

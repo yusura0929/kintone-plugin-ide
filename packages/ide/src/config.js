@@ -13,11 +13,12 @@ export const CONFIG = {
   KIND: { plugin: 'プラグイン', customize: 'カスタマイズ' },
   INSTALL_HOSTS: [], // インストールしてよい環境(setup の installHosts で渡す)。空ならインストールしない
   CDN: {
-    // 画面(ツリー・エディタ・ターミナル)。jsDelivr の素のファイルを読む(ワーカーとフォントが隣にあるため)
-    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.3.0/dist/index.js',
+    // 画面(ツリー・エディタ・ターミナル)。1ファイル版(bundle.js)を、ハッシュを照合してから読む。
+    // ワーカー・CSS・TypeScript は、web-ide-kit が中に持っているハッシュで照合する
+    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.0/dist/bundle.js',
     esbuild: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js',
     esbuildWasm: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm',
-    validator: 'https://esm.sh/@kintone/plugin-manifest-validator@12.0.1',
+    validator: 'https://esm.sh/@kintone/plugin-manifest-validator@12.0.1?bundle',
     // kintone の型(@kintone/dts-gen)。tsconfig.json の types に URL のまま書ける
     kintoneDts: 'https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts',
     // .svelte / .vue のコンパイラは package.json のバージョン(:range)に合わせる
@@ -30,6 +31,13 @@ export const CONFIG = {
     },
     npm: 'https://esm.sh',
     registry: 'https://registry.npmjs.org',
+  },
+  // 決めておいたハッシュ(npm の tarball の中身と同じ)。ここに無い CDN のファイルは、初めて読んだときのハッシュを覚えて照合する
+  INTEGRITY: {
+    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.0/dist/bundle.js': 'sha384-KIT_BUNDLE_HASH',
+    'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js': 'sha384-+CyMCJ4nZ9j/iZ/jSUxUA0b1Lvk3ZgaROZEf+qwIYmpR93mFuB3CD/I+IlVtVZX1',
+    'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm': 'sha384-LXWlRoaOEeKSTpaBIIIPakNu0LfqVAepfsBdBq2CVyQzlcNsk6F71JAjtmHHoIm4',
+    'https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts': 'sha384-wUZhLtVsiIruEv4mSf4Su1WpFiNi547QSG8kNA1ATN1HO10NBlbTyRUVZfhhCDHh',
   },
 };
 export const F = CONFIG.FIELDS;
@@ -48,7 +56,8 @@ function merge(target, src) {
     else target[k] = v;
   }
 }
-export function configure({ installHosts, fields, kind, cdn } = {}) {
-  merge(CONFIG, { INSTALL_HOSTS: installHosts, FIELDS: fields, KIND: kind, CDN: cdn });
+// integrity: { URL: 'sha384-...' }。cdn で URL を変えたときに、そのハッシュを足す(無ければ初めて読んだときのものを覚える)
+export function configure({ installHosts, fields, kind, cdn, integrity } = {}) {
+  merge(CONFIG, { INSTALL_HOSTS: installHosts, FIELDS: fields, KIND: kind, CDN: cdn, INTEGRITY: integrity });
   return CONFIG;
 }

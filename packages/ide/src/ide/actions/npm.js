@@ -2,7 +2,7 @@
 // パッケージは node_modules/ に置いてツリーに出す。ビルドすると esbuild が js にバンドルするので、
 // プラグインにはそれで入る。node_modules そのものはレコードに保存しない(package.json から入れ直せる)。
 import { NODE_MODULES } from '../../config.js';
-import { parseInstallArg, readPackageJson, registryInfo, resolveRange } from '../../npm/registry.js';
+import { parseInstallArg, readPackageJson, registryInfo, resolveRange, releaseAgeDays, MIN_RELEASE_AGE_DAYS } from '../../npm/registry.js';
 import { fetchPackage, fetchSubpath, pkgDir } from '../../npm/vendor.js';
 import { kb } from '../../util/bytes.js';
 
@@ -23,7 +23,16 @@ export function setupNpm(ctx) {
     ctx.addFiles(entries, { collapseNew: true });
     const size = entries.reduce((s, [, t]) => s + t.length, 0);
     log.ok(`+ ${name}@${version}  → ${pkgDir(name)} (${kb(size)})`);
+    await warnIfFresh(name, version);
     return version;
+  }
+
+  // 公開から日が浅い版なら警告する(ビルドは止めない)
+  async function warnIfFresh(name, version) {
+    const days = await releaseAgeDays(name, version);
+    if (days !== null && days < MIN_RELEASE_AGE_DAYS) {
+      log.warn(`${name}@${version} は公開から ${days < 1 ? `${Math.max(1, Math.round(days * 24))} 時間` : `${Math.floor(days)} 日`}しか経っていません。乗っ取られた版はたいてい数日で取り下げられるので、急がないなら少し前の版にしておくのが安全です(例: npm install ${name}@<前の版>)`);
+    }
   }
 
   // package.json の通りに node_modules をそろえる(npm ci 相当)

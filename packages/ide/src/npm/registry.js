@@ -30,3 +30,19 @@ export async function resolveRange(name, range) {
 // shared: 依存を抱え込まない版(esm.sh が分けたモジュールを URL で共有する)
 export const npmUrl = (name, range, sub = '', { shared = false } = {}) =>
   `${CONFIG.CDN.npm}/${name}${range ? '@' + range : ''}${sub}${/\.css$/.test(sub) ? '' : shared ? '?target=es2020' : '?target=es2020&bundle'}`;
+
+// 公開されてからの日数(registry の time を見る)。乗っ取られた版は数日で取り下げられることが多いので、新しすぎる版は警告する
+export const MIN_RELEASE_AGE_DAYS = 3;
+const ageCache = new Map();
+export async function releaseAgeDays(name, version) {
+  const key = `${name}@${version}`;
+  if (ageCache.has(key)) return ageCache.get(key);
+  const p = (async () => {
+    const res = await fetch(`${CONFIG.CDN.registry}/${name.replace('/', '%2f')}`);
+    if (!res.ok) return null;
+    const t = (await res.json()).time?.[version];
+    return t ? (Date.now() - new Date(t).getTime()) / 86400000 : null;
+  })().catch(() => null);
+  ageCache.set(key, p);
+  return p;
+}

@@ -1,22 +1,27 @@
-// 外部ライブラリの読み込みは全部ここに集める(CDN から使う時に読む)
+// 外部ライブラリの読み込みは全部ここに集める。
+// どれも中身のハッシュを照合してから使う(secure/fetch.js)。決めておいたハッシュが無いものは、初めて読んだときのものを覚えて照合する。
+// esbuild・コンパイラ・manifest の検証は、kintone の画面ではなく sandbox の iframe の中で動かす(sandbox/host.js)。
 import { CONFIG } from './config.js';
+import { importVerified, fetchTextVerified } from './secure/fetch.js';
 
-const once = (fn) => { let p; return () => (p ??= fn()); };
+const once = (fn) => { let p; return () => (p ??= fn().catch((e) => { p = undefined; throw e; })); };
+const integrityOf = (url) => {
+  const v = CONFIG.INTEGRITY[url];
+  return v && !/HASH$/.test(v) ? v : undefined; // まだ決まっていない(…HASH)ものは、初回のハッシュを覚える
+};
 
-export const loadKit = once(() => import(/* @vite-ignore */ CONFIG.CDN.kit));
-export const loadValidator = once(() => import(CONFIG.CDN.validator).then((m) => m.default || m));
-export const loadEsbuild = once(async () => {
-  const es = await import(CONFIG.CDN.esbuild);
-  try { await es.initialize({ wasmURL: CONFIG.CDN.esbuildWasm }); } catch (e) {
-    if (!/more than once/.test(e.message)) throw e; // 同じページで2回目に開いた時は初期化済み
-  }
-  return es;
+// 画面(web-ide-kit)。1ファイル版を照合して blob から読む。base はワーカー・CSS の置き場所
+export const kitBase = () => new URL('.', CONFIG.CDN.kit).href;
+export const loadKit = once(async () => {
+  const url = CONFIG.CDN.kit;
+  if (!/\/bundle\.js(\?|$)/.test(url)) return import(/* @vite-ignore */ url); // 分割版(古い指定)はそのまま
+  return importVerified(url, { integrity: integrityOf(url) });
 });
 
-// .svelte / .vue / .scss / .less / .yaml のコンパイラ
-const compilers = new Map();
-export function loadCompiler(name, range = '') {
-  const url = CONFIG.CDN.compilers[name].replace(':range', range);
-  if (!compilers.has(url)) compilers.set(url, import(url).catch((e) => { compilers.delete(url); throw new Error(`${name} のコンパイラを読めませんでした: ${e.message}`); }));
-  return compilers.get(url);
-}
+// kintone の型(データ)
+export const loadKintoneDts = () => fetchTextVerified(CONFIG.CDN.kintoneDts, { integrity: integrityOf(CONFIG.CDN.kintoneDts) });
+
+// Prettier など、画面の側で使う CDN のモジュール(初回のハッシュを覚えて照合)
+export const importModule = (url) => importVerified(url, { integrity: integrityOf(url) });
+
+export { integrityOf };

@@ -2,22 +2,35 @@
 // Workers are separate files next to this one. A page can't start a worker from another origin (a CDN),
 // so each worker is started from a tiny blob that imports the real file.
 import * as monaco from 'monaco-editor';
+import { workerBootstrap } from './verify.js';
 
 const WORKERS = {
   typescript: 'ts', javascript: 'ts', css: 'css', scss: 'css', less: 'css',
   html: 'html', handlebars: 'html', razor: 'html', json: 'json', yaml: 'yaml', volar: 'volar',
 };
 let installed = false;
-export function installMonacoEnvironment(base) {
+/**
+ * @param {string} base  where the worker files are
+ * @param {{ files?: Record<string,string>, ts?: { url: string, integrity: string } }} [integrity]
+ *   hashes fixed at build time. With them, each worker checks its code (and TypeScript for the Volar worker) before running it
+ */
+export function installMonacoEnvironment(base, integrity = {}) {
   if (installed) return monaco;
   installed = true;
   const previous = globalThis.MonacoEnvironment;
   globalThis.MonacoEnvironment = {
     ...previous,
     getWorker(_moduleId, label) {
-      const url = new URL(`./workers/${WORKERS[label] || 'editor'}.worker.js`, base).href;
-      const blob = new Blob([`importScripts(${JSON.stringify(url)});`], { type: 'text/javascript' });
-      return new Worker(URL.createObjectURL(blob), { name: label });
+      const file = `workers/${WORKERS[label] || 'editor'}.worker.js`;
+      const url = new URL(`./${file}`, base).href;
+      const hash = integrity.files?.[file];
+      let code;
+      if (hash) {
+        const files = [[url, hash]];
+        if (label === 'volar' && integrity.ts) files.unshift([integrity.ts.url, integrity.ts.integrity]);
+        code = workerBootstrap(files);
+      } else code = `importScripts(${JSON.stringify(url)});`;
+      return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { name: label });
     },
   };
   return monaco;

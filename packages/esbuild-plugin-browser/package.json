@@ -1,6 +1,6 @@
 {
   "name": "esbuild-plugin-browser",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "esbuild-wasm をブラウザで動かすためのプラグイン。手元のファイル + esm.sh の npm + .svelte / .vue / .scss / .less / .yaml の変換",
   "type": "module",
   "main": "./src/index.js",

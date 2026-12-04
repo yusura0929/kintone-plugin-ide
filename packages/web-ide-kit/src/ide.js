@@ -2,6 +2,7 @@
 import { CSS } from './css.js';
 import { messages } from './i18n.js';
 import { createIcons } from './icons.js';
+import { fetchVerifiedText } from './verify.js';
 import { installMonacoEnvironment, DEFAULT_COMPILER_OPTIONS, ENV_DTS, compilerOptionsFromJson, stripJsonComments } from './monaco.js';
 import { setupLanguages } from './frameworks.js';
 import { createEditors } from './editors.js';
@@ -57,7 +58,15 @@ export async function createIDE(o = {}) {
   // ---- styles ----
   // monaco / xterm / dockview styles (and the icon font: fonts only work when declared in the page itself)
   const cssUrl = base && new URL('./index.css', base).href;
-  if (cssUrl && !document.getElementById('wik-css')) document.head.append(h('link', { id: 'wik-css', rel: 'stylesheet', href: cssUrl }));
+  const integrity = o.integrity || {};
+  if (cssUrl && !document.getElementById('wik-css')) {
+    const cssHash = integrity.files?.['index.css'];
+    if (cssHash) {
+      // checked against the hash fixed at build time. url(...) inside are made absolute (fonts are next to the CSS)
+      const text = (await fetchVerifiedText(cssUrl, cssHash)).replace(/url\((['"]?)(?!data:|https?:|\/)([^'")]+)\1\)/g, (_, q, u) => `url(${q}${new URL(u, cssUrl).href}${q})`);
+      if (!document.getElementById('wik-css')) document.head.append(h('style', { id: 'wik-css', textContent: text }));
+    } else document.head.append(h('link', { id: 'wik-css', rel: 'stylesheet', href: cssUrl }));
+  }
   // shadow: the IDE lives in a shadow root, so the page's CSS can't reach it (and ours stays inside).
   // Off by default: monaco's mouse hover (types, error messages) does not work inside a shadow root.
   const shadow = o.shadow === true && typeof Element.prototype.attachShadow === 'function';
@@ -163,7 +172,7 @@ export async function createIDE(o = {}) {
 
   // ---- monaco ----
   log.info(T.loadingEditor);
-  const monaco = installMonacoEnvironment(base);
+  const monaco = installMonacoEnvironment(base, integrity);
   if (shadow) {
     // monaco puts its theme styles (token colors, menu colors) where its first editor lives.
     // An editor made inside our shadow root right away makes that the shadow root.
@@ -204,7 +213,7 @@ export async function createIDE(o = {}) {
     if (o.typescript?.acquireTypes === false) return;
     try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); typer.acquireAll({ ...pkg.devDependencies, ...pkg.dependencies }); } catch {}
   };
-  const extras = createExtras(monaco, o.cdn?.extras, o.prettier);
+  const extras = createExtras(monaco, o.cdn?.extras, o.prettier, o.importModule);
   // .vue / .svelte (Volar) and .yaml
   const langs = setupLanguages(monaco, { log, yamlSchemas: o.yamlSchemas });
   langs.enableYaml();

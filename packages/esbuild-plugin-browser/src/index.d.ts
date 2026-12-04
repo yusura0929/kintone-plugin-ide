@@ -33,6 +33,8 @@ export interface BrowserPluginOptions {
   /** CDN から取ったものの永続キャッシュ(バージョンが確定した URL だけ入れる) */
   cache?: PersistentCache;
   log?: Logger;
+  /** CDN から取るときの fetch(中身を確かめる fetch に差し替えるなど) */
+  fetch?: typeof fetch;
 }
 
 export function browserPlugin(options: BrowserPluginOptions): Plugin;

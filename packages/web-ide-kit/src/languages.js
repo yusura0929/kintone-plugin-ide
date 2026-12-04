@@ -11,10 +11,11 @@ const PARSERS = {
 };
 export const parserOf = (path) => PARSERS[path.split('.').pop().toLowerCase()] || null;
 
-export function createExtras(monaco, urls = {}, prettierOptions = {}) {
+/** importModule: how to load the Prettier modules (default: import()). A host can pass one that checks them first */
+export function createExtras(monaco, urls = {}, prettierOptions = {}, importModule = (u) => import(/* @vite-ignore */ u)) {
   const U = { ...DEFAULT_EXTRAS, ...urls };
   let prettierP = null;
-  const loadPrettier = () => (prettierP ??= Promise.all([import(U.prettier), ...U.prettierPlugins.map((u) => import(u))])
+  const loadPrettier = () => (prettierP ??= Promise.all([importModule(U.prettier), ...U.prettierPlugins.map((u) => importModule(u))])
     .then(([p, ...plugins]) => ({ prettier: p.default || p, plugins: plugins.map((x) => x.default || x) }))
     .catch((e) => { prettierP = null; throw e; }));
   async function format(path, text, options = {}) {

@@ -5,7 +5,7 @@ import { h, field, input, select, button } from './ui.js';
 import { iconMaker, DEFAULT_ICON } from './icon.js';
 import { CUSTOMIZE_JSON, readCustomize } from '../build/build.js';
 import { ITEM_TYPES, SCHEMA_PATH, normalizeSchema, generateConfigFiles, applyConfigToManifest } from './configgen.js';
-import { fetchFields, fieldsTs, listFields } from './fields.js';
+import { fetchFields, fieldsTs, listFields, fieldsSignature, readFieldsHeader } from './fields.js';
 
 const LANGS = [['ja', '日本語'], ['en', '英語'], ['zh', '中国語(簡体)'], ['zh-TW', '中国語(繁体)'], ['es', 'スペイン語']];
 const FIELD_TYPES = ['SINGLE_LINE_TEXT', 'MULTI_LINE_TEXT', 'RICH_TEXT', 'NUMBER', 'CALC', 'DATE', 'TIME', 'DATETIME', 'LINK', 'DROP_DOWN', 'RADIO_BUTTON', 'CHECK_BOX', 'MULTI_SELECT', 'USER_SELECT', 'ORGANIZATION_SELECT', 'GROUP_SELECT', 'FILE', 'RECORD_NUMBER', 'SUBTABLE'];
@@ -292,5 +292,17 @@ export function setupPluginViews(ctx) {
     } });
   }
 
-  Object.assign(ctx, { openSettings, openIconMaker, generateFields });
+  // fields.ts を作った後でアプリのフィールドが変わっていたら知らせる(IDE を開いたとき)
+  async function checkFieldsFresh() {
+    if (!vfs.isFile('src/fields.ts')) return;
+    const head = readFieldsHeader(vfs.readText('src/fields.ts'));
+    if (!head) return;
+    try {
+      const { properties } = await fetchFields(head.app);
+      if (head.sig && head.sig === fieldsSignature(properties)) return;
+      log.warn(`src/fields.ts が古いかもしれません(アプリ ${head.app} のフィールドが変わっています)。fields ${head.app} で作り直せます`);
+    } catch (e) { /* アプリを見る権限がない、など。黙って飛ばす */ }
+  }
+
+  Object.assign(ctx, { openSettings, openIconMaker, generateFields, checkFieldsFresh });
 }

@@ -21,6 +21,20 @@ const SKIP = new Set(['LABEL', 'SPACER', 'HR', 'GROUP', 'REFERENCE_TABLE']);
 const key = (code) => (/^[A-Za-z_$][\w$]*$/.test(code) ? code : JSON.stringify(code));
 const comment = (f) => `/** ${f.label}${f.label !== f.code ? `(${f.code})` : ''} ・ ${f.type}${f.options ? ` ・ ${Object.keys(f.options).join(' / ')}` : ''} */`;
 
+// 型に効く部分(コード・型・名前・選択肢・テーブルの中身)だけで作る指紋。fields.ts が古いかを見るのに使う
+export function fieldsSignature(properties) {
+  const pick = (f) => [f.code, f.type, f.label, f.options ? Object.keys(f.options).sort() : null, f.fields ? Object.values(f.fields).map(pick).sort() : null];
+  const text = JSON.stringify(Object.values(properties).filter((f) => !SKIP.has(f.type)).map(pick).sort());
+  let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+/** fields.ts の頭から、作った時のアプリと指紋を読む */
+export function readFieldsHeader(text) {
+  const app = /^\/\/ アプリ (\d+)/m.exec(text || '')?.[1];
+  const sig = /^\/\/ fields-signature: ([0-9a-f]+)/m.exec(text || '')?.[1];
+  return app ? { app: Number(app), sig } : null;
+}
+
 export async function fetchFields(app) {
   const r = await api('/k/v1/app/form/fields.json', 'GET', { app });
   const app2 = await api('/k/v1/app.json', 'GET', { id: app }).catch(() => ({ name: '' }));
@@ -34,6 +48,7 @@ export function fieldsTs(app, { properties, name }) {
   const lines = [
     `// アプリ ${app}${name ? `「${name}」` : ''} のフィールドから作った型(fields コマンドで作り直せる)`,
     `// ${new Date().toLocaleString()} 時点`,
+    `// fields-signature: ${fieldsSignature(properties)}`,
     '',
     '/** レコードの型。kintone.events.on の event.record などに */',
     'export type AppRecord = {',

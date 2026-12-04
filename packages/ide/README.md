@@ -10,7 +10,7 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 
 ```js
 (async () => {
-  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.7.0');
+  const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.8.0');
   setup({
     installHosts: ['example.cybozu.com'], // インストールしてよい環境
     // fields: { source: 'source_zip', key: 'private_key' }, // フィールドコードを変えたとき
@@ -18,8 +18,9 @@ kintone のレコード1件を、プラグイン1つの開発環境にする。
 })();
 ```
 
-- バージョンは必ず固定して読む(`@0.7.0`)。範囲で読むと、公開のたびに動きが変わる
-- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.7.0/+esm`
+- **おすすめ**: 入口そのものも CDN から読まないのが一番かたい。npm の `dist/kintone-plugin-ide.iife.js` をダウンロードして、カスタマイズに**ファイルとして**入れ、別のファイルで `KintonePluginIDE.setup({ ... })` を呼ぶ。入口から先(画面・esbuild など)は、中のハッシュで照合して読む
+- バージョンは必ず固定して読む(`@0.8.0`)。範囲で読むと、公開のたびに動きが変わる
+- jsDelivr なら `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@0.8.0/+esm`
 - 1ファイル版: `dist/kintone-plugin-ide.iife.js` を入れて、別のファイルで `KintonePluginIDE.setup({ ... })`
 
 ## アプリに要るフィールド
@@ -88,7 +89,6 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 - `import` かエディタへのドロップで zip / .tar / .tar.gz(.tgz)を取り込める。フォルダごと固めたものは、そのフォルダを根にする
 - 右クリックで、名前の変更(その場で)・複製・削除・ダウンロード(フォルダは zip)・保存した内容との比較
 - Ctrl/Cmd+P でファイルへ移動、状態バーの ◐ で配色テーマ
-- 画面は Shadow DOM の中にあるので、ほかのカスタマイズの CSS の影響を受けない
 
 ## node_modules の扱い
 
@@ -96,5 +96,19 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 - `dayjs/plugin/utc` のようなサブパスは、ビルドで使った時に取ってきて `node_modules/dayjs/plugin/utc.mjs` に置く。
 - ビルドすると esbuild が `js/*.js` に入れる。プラグインにはそれで入る。node_modules そのものは zip にもレコードにも入れない。
 - 取ってきたものはブラウザに残るので、2回目からは通信しない。
+- 公開から3日経っていない版を入れると警告する(乗っ取られた版は、たいてい数日のうちに取り下げられるため)。
+
+## CDN から読むものの守り
+
+kintone の中で動くので、外から読むコードは kintone の権限で動いてしまう。そのため、次のようにしてある。
+
+- **中身の照合**: CDN から読むファイルは、中身のハッシュ(sha384)を照合してから使う。
+  - 決めておいたハッシュと照合するもの: 画面(web-ide-kit の1ファイル版)、esbuild と wasm、kintone の型。画面のワーカー・CSS・TypeScript は web-ide-kit が中に持っているハッシュで照合する
+  - それ以外(esm.sh のコンパイラ・npm のパッケージ・Prettier・manifest の検証): 版が決まった URL ごとに、初めて読んだときのハッシュを覚えて、次からはそれと照合する
+  - 違えば読み込みを止める。esm.sh が作り直しただけのこともあるので、中身を確かめて問題なければ `trust <URL>` で覚え直す
+- **ビルドの隔離**: esbuild・コンパイラ(Svelte / Vue / Sass / Less)・manifest の検証は、`sandbox` 属性の iframe(別オリジン扱い)の中で動かす。中の CSP で通信も止めてあるので、kintone の API を使えず、外へ送ることもできない。ファイルや CDN のモジュールは、親が照合してから渡す
+- **手元に置く**: 照合したファイルはブラウザ(Cache Storage)に置いて、次からは通信しない(置いたものも毎回照合する)。`cache clear` で消せる
+
+URL を `setup({ cdn })` で変えたときは、`integrity: { URL: 'sha384-…' }` でそのハッシュを渡せる(渡さなければ初めて読んだときのものを覚える)。
 
 MIT License

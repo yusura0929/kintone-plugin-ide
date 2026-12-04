@@ -1,0 +1,110 @@
+// ビルドを sandbox の iframe で動かす(親の側)。
+// iframe は sandbox="allow-scripts" だけ(別オリジン扱い・kintone のログインは使えない)。
+// さらに中の CSP で通信を止めてあるので、中のコードが外と話せるのは、ここに頼むときだけ。
+// ここで受ける頼みごとは決めたものだけ(CDN の決まった場所からの取得、npm のパッケージ、決まったモジュール)。
+import RUNNER from 'virtual:sandbox-runner';
+import { CONFIG } from '../config.js';
+import { fetchVerified, fetchTextVerified, moduleTextVerified } from '../secure/fetch.js';
+
+const CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src 'none'; img-src 'none'; style-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+// 中身は小さな起動役だけ。ビルド係のコードは postMessage で渡して blob から読む(HTML に埋めると壊れることがあるため)
+const BOOT = "addEventListener('message',function f(e){if(e.source!==parent||!e.data||e.data.kind!=='boot')return;removeEventListener('message',f);import(URL.createObjectURL(new Blob([e.data.code],{type:'text/javascript'}))).catch(function(x){parent.postMessage({kind:'boot-error',error:String(x&&x.message||x)},'*')})});parent.postMessage({kind:'boot-ready'},'*');";
+const html = () => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><script>${BOOT}</script>`;
+
+// 版が決まった URL(/pkg@1.2.3/...)は中身が変わらないので、初めて読んだときのハッシュと照合する
+const immutable = (u) => /@\d+\.\d+\.\d+(-[\w.]+)?\//.test(u) && !/[\^~*]/.test(decodeURIComponent(u));
+
+let instance = null;
+
+/**
+ * @param {{ log: { info(t: string): void, warn(t: string): void }, resolvePackage?: (name: string, sub: string) => Promise<{ path: string, text: string } | null> }} hooks
+ */
+export function getSandbox(hooks = {}) {
+  instance ??= createSandbox();
+  if (hooks.log) instance.hooks.log = hooks.log;
+  return instance.ready.then(() => instance);
+}
+
+function createSandbox() {
+  const self = { hooks: { log: null }, resolvers: new Map() };
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-9999px;top:-9999px;visibility:hidden';
+  frame.srcdoc = html();
+  let seq = 0;
+  const calls = new Map();
+  let markReady, markFailed;
+  const readyP = new Promise((r, j) => { markReady = r; markFailed = j; });
+  const allowedOrigins = () => [new URL(CONFIG.CDN.npm).origin];
+
+  const reply = (id, result, error) => frame.contentWindow.postMessage({ kind: 'reply', id, result, error }, '*');
+  const requests = {
+    async fetch(url) {
+      const u = new URL(url);
+      if (u.protocol !== 'https:' || !allowedOrigins().includes(u.origin)) throw new Error(`${u.origin} からは読みません`);
+      if (immutable(url)) return { status: 200, text: await fetchTextVerified(url, { log: self.hooks?.log }) };
+      // 版の範囲を含む URL(入口)は覚えずに読む。中身は版が決まった URL の方で照合される
+      const res = await fetch(url, { credentials: 'omit' });
+      return { status: res.status, text: await res.text() };
+    },
+    async module({ name, range }) {
+      const url = moduleUrl(name, range);
+      return moduleTextVerified(url, { log: self.hooks?.log });
+    },
+    async resolvePackage({ session, name, sub }) {
+      if (typeof name !== 'string' || !/^(@[\w.-]+\/)?[\w.-]+$/.test(name)) throw new Error(`パッケージ名が変です: ${name}`);
+      const resolve = self.resolvers.get(session);
+      return resolve ? resolve(name, typeof sub === 'string' ? sub : '') : null;
+    },
+  };
+
+  window.addEventListener('message', async (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = e.data || {};
+    if (m.kind === 'boot-ready') return frame.contentWindow.postMessage({ kind: 'boot', code: RUNNER }, '*');
+    if (m.kind === 'boot-error') return markFailed(new Error(`ビルド用の sandbox を起動できませんでした: ${m.error}`));
+    if (m.kind === 'ready') return markReady();
+    if (m.kind === 'log') return void (m.level === 'warn' ? self.hooks.log?.warn(String(m.text)) : self.hooks.log?.info(String(m.text)));
+    if (m.kind === 'result') {
+      const c = calls.get(m.id);
+      if (!c) return;
+      calls.delete(m.id);
+      return m.error ? c.reject(new Error(m.error)) : c.resolve(m.result);
+    }
+    if (m.kind === 'rpc') {
+      const fn = Object.prototype.hasOwnProperty.call(requests, m.type) && requests[m.type];
+      if (!fn) return reply(m.id, undefined, `できない頼みです: ${m.type}`);
+      try { reply(m.id, await fn(m.payload)); } catch (err) { reply(m.id, undefined, err.message); }
+    }
+  });
+
+  self.call = (type, payload, transfer = []) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    calls.set(id, { resolve, reject });
+    frame.contentWindow.postMessage({ kind: 'call', id, type, payload }, '*', transfer);
+  });
+
+  // esbuild 本体と wasm は、決めておいたハッシュと照合してから渡す
+  self.ready = (async () => {
+    document.body.append(frame);
+    await Promise.race([readyP, new Promise((_, rej) => setTimeout(() => rej(new Error('ビルド用の sandbox が起動しませんでした(このページの CSP で止められている可能性があります)')), 15000))]);
+    const [esbuildText, wasm] = await Promise.all([
+      fetchTextVerified(CONFIG.CDN.esbuild, { integrity: CONFIG.INTEGRITY[CONFIG.CDN.esbuild] }),
+      fetchVerified(CONFIG.CDN.esbuildWasm, { integrity: CONFIG.INTEGRITY[CONFIG.CDN.esbuildWasm] }),
+    ]);
+    await self.call('init', { esbuildText, wasm: wasm.slice(0) });
+  })();
+  self.ready.catch(() => { instance = null; frame.remove(); });
+  return self;
+}
+
+// コンパイラ・検証のモジュールの URL(名前で頼まれて、ここで決める)
+function moduleUrl(name, range) {
+  if (name === 'validator') return CONFIG.CDN.validator;
+  const tpl = CONFIG.CDN.compilers[name];
+  if (!tpl) throw new Error(`知らないモジュールです: ${name}`);
+  if (range && !/^[\w.^~<>=| *-]+$/.test(range)) throw new Error(`版の指定が変です: ${range}`);
+  return tpl.replace(':range', range || 'latest');
+}

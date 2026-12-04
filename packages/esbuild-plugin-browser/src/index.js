@@ -36,6 +36,7 @@ function readDeps(files) {
  *   npm のパッケージを手元のファイルで解決したいとき(node_modules に置いたものなど)。files のパスを返す。null なら CDN から
  * @param {{ get(key: string): any, set(key: string, value: string): any }} [o.cache]  CDN から取ったものの永続キャッシュ
  * @param {{ info?(t: string): void, warn?(t: string): void }} [o.log]
+ * @param {typeof fetch} [o.fetch]  CDN から取るときの fetch(中身を確かめる fetch に差し替えるなど)
  */
 export function browserPlugin(o) {
   const {
@@ -47,7 +48,7 @@ export function browserPlugin(o) {
   const transformer = transform && esbuild
     ? createTransformer({ files, esbuild, deps, prod, log, ...(typeof transform === 'object' ? transform : {}) })
     : null;
-  const http = httpPlugin({ cache, log });
+  const http = httpPlugin({ cache, log, fetch: o.fetch });
   const warned = new Set();
 
   return {
