@@ -23,7 +23,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/vfs.mjs",
+    "test": "node test/vfs.mjs && node test/types.mjs",
     "prepublishOnly": "node build.mjs"
   },
   "dependencies": {

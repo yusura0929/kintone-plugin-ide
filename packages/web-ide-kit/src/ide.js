@@ -243,9 +243,28 @@ export async function createIDE(o = {}) {
     } catch (e) { log.warn(`types: ${lib.url || p} (${e.message})`); }
   }));
   const typer = createTypeAcquirer({ addLib: (c, p) => addLib(c, p), cdn: o.cdn?.types, log: { info: () => {}, warn: (t) => console.warn(t) } });
+  const depsOf = () => { try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); return { ...pkg.devDependencies, ...pkg.dependencies }; } catch { return {}; } };
+  // コードに書いたサブパス("dayjs/plugin/utc" など)の型も取る。パッケージの入口からは辿れないことがある
+  const SOURCE = /\.(m|c)?(t|j)sx?$|\.vue$|\.svelte$/;
+  const IMPORT_SPEC = /(?:from\s*|import\s*\(\s*|import\s+)['"]([^'".\/][^'"\n]*)['"]/g;
+  const acquireSubpaths = (paths) => {
+    if (o.typescript?.acquireTypes === false) return;
+    const deps = depsOf();
+    for (const p of paths) {
+      if (!SOURCE.test(p) || isVendor(p) || p.startsWith('node_modules/')) continue;
+      const text = vfs.readText(p);
+      if (typeof text !== 'string') continue;
+      for (const m of text.matchAll(IMPORT_SPEC)) {
+        const spec = m[1];
+        const name = spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/');
+        if (spec !== name && name in deps) typer.acquireSpecifier(spec, deps[name]).catch(() => {});
+      }
+    }
+  };
   const acquireTypes = () => {
     if (o.typescript?.acquireTypes === false) return;
-    try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); typer.acquireAll({ ...pkg.devDependencies, ...pkg.dependencies }); } catch {}
+    typer.acquireAll(depsOf()).catch(() => {});
+    acquireSubpaths(vfs.paths());
   };
   const extras = createExtras(monaco, o.cdn?.extras, o.prettier, o.importModule, o.formatter);
   // .vue / .svelte (Volar) and .yaml
@@ -609,6 +628,7 @@ export async function createIDE(o = {}) {
   let refreshTimer;
   vfs.onChange((changes) => {
     if (changes.some((c) => c.path === 'package.json')) acquireTypes();
+    else acquireSubpaths(changes.filter((c) => c.type !== 'delete').map((c) => c.path));
     if (changes.some((c) => c.path === 'tsconfig.json')) applyTsconfig();
     if (!langs.volar && changes.some((c) => c.type === 'add' && /\.(vue|svelte)$/.test(c.path))) maybeVolar();
     clearTimeout(refreshTimer);
