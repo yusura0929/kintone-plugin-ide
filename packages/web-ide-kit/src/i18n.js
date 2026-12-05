@@ -15,6 +15,10 @@ const en = {
   searchResults: (n, f) => `${n} result${n === 1 ? '' : 's'} in ${f} file${f === 1 ? '' : 's'}`, searchTruncated: (m) => `(stopped at ${m})`,
   replaceConfirm: (n, f, r) => `Replace ${n} occurrence${n === 1 ? '' : 's'} in ${f} file${f === 1 ? '' : 's'} with "${r}"?`,
   replaced: (n, f) => `Replaced ${n} occurrence${n === 1 ? '' : 's'} in ${f} file${f === 1 ? '' : 's'}`,
+  changes: 'Changes', changesCount: (n) => `${n} changed`, changesSummary: (n) => `${n} change${n === 1 ? '' : 's'} since saved`, noChanges: 'No changes since saved',
+  revert: 'Revert', revertAll: 'Revert All', revertConfirm: (p) => `Revert ${p} to the saved version?`, revertAllConfirm: (n) => `Revert all ${n} changes to the saved version?`, reverted: (n) => `Reverted ${n} change${n === 1 ? '' : 's'}`,
+  problemsSummary: (e, w, f) => `${e} error${e === 1 ? '' : 's'}, ${w} warning${w === 1 ? '' : 's'} in ${f} file${f === 1 ? '' : 's'}`, noProblems: 'No problems',
+  autoImportFrom: 'Add import from', organizeImports: 'Organize Imports', importsUpdated: (n) => `Updated imports in ${n} file${n === 1 ? '' : 's'}`,
 };
 const ja = {
   explorer: 'エクスプローラー', newFile: '新しいファイル…', newFolder: '新しいフォルダー…', upload: 'ファイルをアップロード…', collapseAll: 'フォルダーを折りたたむ',
@@ -32,6 +36,10 @@ const ja = {
   searchResults: (n, f) => `${f} ファイルで ${n} 件`, searchTruncated: (m) => `(${m} 件で打ち切り)`,
   replaceConfirm: (n, f, r) => `${f} ファイルの ${n} か所を「${r}」に置き換えますか?`,
   replaced: (n, f) => `${f} ファイルの ${n} か所を置き換えました`,
+  changes: '変更', changesCount: (n) => `変更 ${n}`, changesSummary: (n) => `保存してから ${n} 件の変更`, noChanges: '保存してからの変更はありません',
+  revert: '元に戻す', revertAll: 'すべて元に戻す', revertConfirm: (p) => `${p} を保存した内容に戻しますか?`, revertAllConfirm: (n) => `${n} 件の変更をすべて、保存した内容に戻しますか?`, reverted: (n) => `${n} 件の変更を元に戻しました`,
+  problemsSummary: (e, w, f) => `${f} ファイルにエラー ${e} 件・警告 ${w} 件`, noProblems: '問題はありません',
+  autoImportFrom: 'import を足す:', organizeImports: 'import の整理', importsUpdated: (n) => `${n} ファイルの import を直しました`,
 };
 const tree = {
   en: { invalid: (n) => `"${n}" is not a valid file or folder name.`, exists: (n) => `"${n}" already exists here.`, required: 'A file or folder name must be provided.' },

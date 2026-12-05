@@ -39,7 +39,7 @@ export const CONFIG = {
   },
   // 決めておいたハッシュ(npm の tarball の中身と同じ)。ここに無い CDN のファイルは、初めて読んだときのハッシュを覚えて照合する
   INTEGRITY: {
-    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/bundle.js': 'sha384-rlDVPMDE7e74quOudtz0eKC5dIur48x1tKP/cDUjZQyKATRi63avJ+weFp8kGlH3',
+    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/bundle.js': 'sha384-dTMdZBuJDRa26l9c0sgyA0idpHPWnco4gq+HkAwzAe5szxs+anm7kMf1duaOPRgF',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js': 'sha384-+CyMCJ4nZ9j/iZ/jSUxUA0b1Lvk3ZgaROZEf+qwIYmpR93mFuB3CD/I+IlVtVZX1',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm': 'sha384-LXWlRoaOEeKSTpaBIIIPakNu0LfqVAepfsBdBq2CVyQzlcNsk6F71JAjtmHHoIm4',
     'https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts': 'sha384-wUZhLtVsiIruEv4mSf4Su1WpFiNi547QSG8kNA1ATN1HO10NBlbTyRUVZfhhCDHh',

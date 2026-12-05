@@ -1,4 +1,5 @@
 import { CONFIG } from '../config.js';
+import { idbGet, idbSet } from '../util/idb.js';
 
 // "@scope/name/sub/path" → { name: "@scope/name", sub: "/sub/path" }
 export function parseSpecifier(spec) {
@@ -50,15 +51,21 @@ export async function releaseAgeDays(name, version) {
 // パッケージの依存の名前を、依存の依存までたどって集める(sandbox から取ってよいものの一覧に使う)。
 // entries: [[name, version または範囲]]。直接の依存は記録した版で、その先は latest の情報で名前だけ見る
 const depCache = new Map();
+// 決まった版の依存は変わらないので、ブラウザに覚えておく(latest は1日)
 async function depsOf(name, version) {
-  const v = /^\d+\.\d+\.\d+/.test(version || '') ? version : 'latest';
-  const key = `${name}@${v}`;
+  const exact = /^\d+\.\d+\.\d+/.test(version || '');
+  const v = exact ? version : 'latest';
+  const key = `deps:${name}@${v}`;
   if (!depCache.has(key)) {
     depCache.set(key, (async () => {
+      const kept = await idbGet(key);
+      if (kept && (exact || Date.now() - kept.at < 86400000)) return kept.names;
       const res = await fetch(`${CONFIG.CDN.registry}/${name.replace('/', '%2f')}/${encodeURIComponent(v)}`);
       if (!res.ok) return [];
       const j = await res.json();
-      return Object.keys({ ...(j.dependencies || {}), ...(j.peerDependencies || {}) });
+      const names = Object.keys({ ...(j.dependencies || {}), ...(j.peerDependencies || {}) });
+      await idbSet(key, { at: Date.now(), names });
+      return names;
     })().catch(() => []));
   }
   return depCache.get(key);

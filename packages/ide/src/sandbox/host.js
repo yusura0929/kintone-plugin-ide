@@ -23,6 +23,11 @@ const lockOpts = () => (lock ? { lookup: (u) => lock.url(u), record: (u, h) => l
 /**
  * @param {{ log: { info(t: string): void, warn(t: string): void }, resolvePackage?: (name: string, sub: string) => Promise<{ path: string, text: string } | null> }} hooks
  */
+/** 先に起動しておく(IDE を開いて手が空いたとき)。最初のビルド・整形で待たないように */
+export function warmSandbox(hooks = {}) {
+  return getSandbox(hooks).then((s) => { if (s.reported) return undefined; s.reported = true; return s.readyMs; });
+}
+
 export function getSandbox(hooks = {}) {
   instance ??= createSandbox();
   if (hooks.log) instance.hooks.log = hooks.log;
@@ -98,6 +103,7 @@ function createSandbox() {
 
   // esbuild 本体と wasm は、決めておいたハッシュと照合してから渡す
   self.ready = (async () => {
+    const t0 = performance.now();
     document.body.append(frame);
     await Promise.race([readyP, new Promise((_, rej) => setTimeout(() => rej(new Error('ビルド用の sandbox が起動しませんでした(このページの CSP で止められている可能性があります)')), 15000))]);
     const [esbuildText, wasm] = await Promise.all([
@@ -105,6 +111,7 @@ function createSandbox() {
       fetchVerified(CONFIG.CDN.esbuildWasm, { integrity: CONFIG.INTEGRITY[CONFIG.CDN.esbuildWasm] }),
     ]);
     await self.call('init', { esbuildText, wasm: wasm.slice(0) });
+    self.readyMs = Math.round(performance.now() - t0);
   })();
   self.ready.catch(() => { instance = null; frame.remove(); });
   return self;

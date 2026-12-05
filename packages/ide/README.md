@@ -101,6 +101,9 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 - `import` かエディタへのドロップで zip / .tar / .tar.gz(.tgz)を取り込める。フォルダごと固めたものは、そのフォルダを根にする
 - 右クリックで、名前の変更(その場で)・複製・削除・ダウンロード(フォルダは zip)・保存した内容との比較
 - Ctrl/Cmd+P でファイルへ移動、Ctrl/Cmd+Shift+F で全ファイルの検索・置換(大文字小文字・単語・正規表現、対象のファイルの絞り込み)、状態バーの ◐ で配色テーマ
+- **問題の一覧**(Ctrl/Cmd+Shift+M か、状態バーの ⊗ ⚠): 全ファイルのエラーと警告。クリックでその場所へ
+- **変更の一覧**(Ctrl/Cmd+Shift+G か、状態バーの「変更」): 保存してから変えたファイル。クリックで保存した内容と比べ、1つずつ・まとめて元に戻せる
+- 別のファイルの export を補完すると import が足される。Shift+Alt+O で import の整理。ファイルやフォルダーの名前を変えたり動かしたりすると、それを import している側のパスも直る
 - `kintone.events.on` のイベント名が補完に出る。`event` には画面ごとの型が付く(一覧なら `records`、フィールドの変更なら `changes`)。`fields.ts` があれば、変更イベントのフィールドコードも補完に出る
 - kintone 用のスニペット: `kevent` `kchange` `ksubmit` `kapi` `krecords` `kget` `kset` `kheader` `kspace` `kconfig` `knotify` `kconfirm` `kloading`
 - dts-gen にまだ無い新しい API(`showNotification` `showConfirmDialog` `createDialog` `getFormFields` など)の型も入れてある
@@ -126,6 +129,7 @@ kintone の中で動くので、外から読むコードは kintone の権限で
   - 違えば読み込みを止める。esm.sh が作り直しただけのこともあるので、中身を確かめて問題なければ `trust <URL>` / `trust <パッケージ名>` で記録し直す
 - **ビルドの隔離**: esbuild・コンパイラ(Svelte / Vue / Sass / Less)・整形(Prettier)・manifest の検証は、`sandbox` 属性の iframe(別オリジン扱い)の中で動かす。中の CSP で通信も止めてあるので、kintone の API を使えず、外へ送ることもできない。ファイルや CDN のモジュールは、親が照合してから渡す
 - **手元に置く**: 照合したファイルはブラウザ(Cache Storage)に置いて、次からは通信しない(置いたものも毎回照合する)。詳細画面を開いた時点で先に読んでおく。古い版は自動で消す。`cache clear` で全部消せる
+- **待ちを減らす**: IDE を開いて手が空いたら、ビルドの準備(esbuild)と整形(Prettier)を先に始める。開くまで・保存・ビルドにかかった時間はターミナルに出る
 - **公開の前の確認**: GitHub Actions で、E2E テスト(`npm run e2e`)と、決めておいたハッシュが CDN のファイルと同じかを確かめてから公開する
 
 URL を `setup({ cdn })` で変えたときは、`integrity: { URL: 'sha384-…' }` でそのハッシュを渡せる(渡さなければ初めて読んだときのものを覚える)。

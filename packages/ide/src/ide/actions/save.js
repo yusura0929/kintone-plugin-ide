@@ -19,6 +19,7 @@ export function setupSave(ctx) {
     }, 500);
   }
   async function save({ install = true, force = false } = {}) {
+    const t0 = performance.now();
     if (ctx.settings.format) await ctx.formatFiles(state.sourcePaths());
     if (!(F.source in ctx.record)) throw new Error(`添付ファイルのフィールド「${F.source}」がありません(ソースの zip を保存する場所です)`);
     const zip = await state.toZip();
@@ -33,7 +34,7 @@ export function setupSave(ctx) {
     state.markSaved();
     ctx.savedOnce = true;
     ctx.refreshStatus();
-    log.ok(`保存しました: ${name} (${state.sourcePaths().length} ファイル, ${kb(zip.length)}。node_modules は入れません)`);
+    log.ok(`保存しました: ${name} (${state.sourcePaths().length} ファイル, ${kb(zip.length)}、${((performance.now() - t0) / 1000).toFixed(1)} 秒。node_modules は入れません)`);
     if (install && ctx.settings.watch && canInstall()) await ctx.buildAndInstall({ skipSave: true });
   }
 

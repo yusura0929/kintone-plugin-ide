@@ -11,9 +11,15 @@ const runner = await esbuild.build({
   minify: true, legalComments: 'none', charset: 'utf8', logLevel: 'warning', external: ['https://*'],
 });
 const runnerCode = runner.outputFiles[0].text;
+// 反映先に入れる中継(src/bridge/runtime.js)を縮めて、文字列として本体に入れる
+// (式だけだと「使っていない」として消されるので、変数に入れて export してから、その式だけを取り出す)
+const runtimeMin = (await esbuild.transform(`export const __bridgeRuntime = ${readFileSync('src/bridge/runtime.js', 'utf8').replace(/^\/\/.*\n/gm, '').trim().replace(/;$/, '')};`, { minify: true, format: 'esm', target: 'es2015', legalComments: 'none' })).code;
+const runtimeCode = /^(?:var|const|let)\s+[\w$]+\s*=\s*([^]*?);\s*export\s*\{[^}]*\};?\s*$/.exec(runtimeMin.trim())?.[1]?.replace(/^\((function[^]*)\)$/, '$1') || '';
+if (!/^function/.test(runtimeCode)) throw new Error('bridge runtime: 縮めた結果が関数ではありません');
 const virtualRunner = { name: 'sandbox-runner', setup(b) {
+  b.onResolve({ filter: /^virtual:bridge-runtime$/ }, () => ({ path: 'bridge-runtime', namespace: 'virtual' }));
   b.onResolve({ filter: /^virtual:sandbox-runner$/ }, () => ({ path: 'runner', namespace: 'virtual' }));
-  b.onLoad({ filter: /.*/, namespace: 'virtual' }, () => ({ contents: `export default ${JSON.stringify(runnerCode)};`, loader: 'js' }));
+  b.onLoad({ filter: /.*/, namespace: 'virtual' }, (a) => ({ contents: `export default ${JSON.stringify(a.path === 'bridge-runtime' ? runtimeCode : runnerCode)};`, loader: 'js' }));
 } };
 const common = {
   entryPoints: ['src/index.js'],

@@ -16,7 +16,7 @@ const INVALID = /[\\:*?"<>|]/;
  * @param {(path:string) => boolean} [o.startCollapsed]  folders that stay closed when revealing (e.g. node_modules)
  * @param {(paths:string[]) => void} [o.onDelete]
  * @param {(dir:string, files:File[]) => void} [o.onDropFiles]
- * @param {(from:string, to:string) => void} [o.onMove]
+ * @param {(from:string, to:string) => void|Promise<void>} [o.onMove]
  * @param {number} [o.rowHeight]
  */
 export function createTree(o) {
@@ -212,7 +212,7 @@ export function createTree(o) {
     const v = await edit({ kind: 'rename', path: p, dir, value: name, selection: [0, dot > 0 ? dot : name.length], check: checkName(dir, p) });
     if (v == null || v.trim() === name) return null;
     const to = join(dir, v.trim());
-    (o.onMove || ((a, b) => vfs.rename(a, b)))(p, to);
+    await (o.onMove || ((a, b) => vfs.rename(a, b)))(p, to);
     selected = to;
     reveal(to);
     return to;
@@ -332,8 +332,7 @@ export function createTree(o) {
     if (!from) return;
     const to = join(dir, basename(from));
     if (to === from || vfs.has(to)) return;
-    (o.onMove || ((a, b) => vfs.rename(a, b)))(from, to);
-    reveal(to);
+    Promise.resolve((o.onMove || ((a, b) => vfs.rename(a, b)))(from, to)).then(() => reveal(to));
   });
   root.addEventListener('dragend', () => { dragFrom = null; mark(null); });
 

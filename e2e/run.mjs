@@ -71,6 +71,70 @@ await test('kit: 全ファイルの検索と置換', async (page) => {
   await page.waitForFunction(() => window.ide.vfs.readText('src/b.ts').includes('"hi"'), null, { timeout: 5000 });
 });
 
+await test('kit: 自動 import・import の整理・移動で import を直す', async (page) => {
+  await goto(page, '/pages/kit.html');
+  await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
+  // 別のファイルの export を補完すると、import が足される
+  await page.evaluate(async () => {
+    const ide = window.ide;
+    ide.vfs.write('src/c.ts', 'greet');
+    await ide.open('src/c.ts');
+    const ed = ide.editor || ide.editors.activeEditor();
+    ed.setPosition({ lineNumber: 1, column: 6 }); ed.focus();
+  });
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => { const ed = window.ide.editor || window.ide.editors.activeEditor(); ed.trigger('t', 'editor.action.triggerSuggest', {}); });
+  await page.waitForSelector('.suggest-widget .monaco-list-row', { timeout: 15000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('.suggest-widget .monaco-list-row')].some((r) => /greeting/.test(r.textContent) && /\.\/b/.test(r.textContent)), null, { timeout: 15000 });
+  await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.suggest-widget .monaco-list-row')];
+    const i = rows.findIndex((r) => /greeting/.test(r.textContent) && /\.\/b/.test(r.textContent));
+    const ed = window.ide.editor || window.ide.editors.activeEditor();
+    for (let k = 0; k < i; k++) ed.trigger('t', 'selectNextSuggestion', {});
+    ed.trigger('t', 'acceptSelectedSuggestion', {});
+  });
+  await page.waitForTimeout(800);
+  const c = await page.evaluate(() => window.ide.vfs.readText('src/c.ts'));
+  assert(/import \{ greeting \} from ['"]\.\/b['"]/.test(c) && /greeting\s*$/.test(c), `import が足されていない: ${JSON.stringify(c)}`);
+  // import の整理(使っていない import を消して並べる)
+  await page.evaluate(async () => {
+    window.ide.vfs.write('src/d.ts', "import { x } from './a';\nimport { greeting } from './b';\nconsole.log(greeting);\n");
+    await window.ide.open('src/d.ts');
+  });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => (window.ide.editor || window.ide.editors.activeEditor()).getAction('wik.organizeImports').run());
+  await page.waitForTimeout(1000);
+  const d = await page.evaluate(() => window.ide.vfs.readText('src/d.ts'));
+  assert(!/from '\.\/a'/.test(d) && /from '\.\/b'/.test(d), `import が整理されていない: ${JSON.stringify(d)}`);
+  // ファイルを動かすと、それを import している側も直る
+  await page.evaluate(async () => { await window.ide.commands.exec('mv src/b.ts src/lib/b.ts'); });
+  await page.waitForTimeout(800);
+  const after = await page.evaluate(() => window.ide.vfs.readText('src/d.ts'));
+  assert(/from '\.\/lib\/b'/.test(after), `移動したのに import が直っていない: ${JSON.stringify(after)}`);
+});
+
+await test('kit: 問題の一覧と変更の一覧', async (page) => {
+  await goto(page, '/pages/kit.html');
+  await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.ide.monaco.editor.getModelMarkers({}).length > 0, null, { timeout: 60000 });
+  await page.evaluate(() => window.ide.showProblems());
+  await page.waitForSelector('.wik-problem', { timeout: 10000 });
+  await page.click('.wik-problem');
+  await page.waitForTimeout(300);
+  const pos = await page.evaluate(() => (window.ide.editor || window.ide.editors.activeEditor()).getPosition());
+  assert(pos.lineNumber === 2, `問題の行に飛んでいない: ${JSON.stringify(pos)}`);
+  // 変更: 書き換え・追加 → 一覧に出る → 元に戻す
+  await page.evaluate(() => { window.ide.vfs.write('src/b.ts', 'export const greeting = "changed";\n'); window.ide.vfs.write('src/new.ts', 'x'); window.ide.showChanges(); });
+  await page.waitForSelector('.wik-change', { timeout: 10000 });
+  const badges = await page.$$eval('.wik-change .badge', (els) => els.map((e) => e.textContent).join(''));
+  assert(badges.includes('M') && badges.includes('U'), `変更の一覧が違う: ${badges}`);
+  await page.click('text=すべて元に戻す');
+  await page.click('.wik-dialog button.danger');
+  await page.waitForTimeout(500);
+  const back = await page.evaluate(() => ({ b: window.ide.vfs.readText('src/b.ts'), n: window.ide.vfs.isFile('src/new.ts'), d: window.ide.dirty().length }));
+  assert(back.b.includes('"hello"') && !back.n && back.d === 0, `元に戻っていない: ${JSON.stringify(back)}`);
+});
+
 // ---- ビルド(sandbox) ----
 await test('sandbox: Svelte・Sass・npm・import した CSS をビルドして、manifest を検証', async (page) => {
   await goto(page, '/pages/build.html');

@@ -12,6 +12,8 @@ import { createTree } from './tree.js';
 import { createTypeAcquirer } from './types.js';
 import { createThemes } from './themes.js';
 import { createSearchView } from './search.js';
+import { setupTsExtras, applyTextChanges } from './tsextras.js';
+import { createProblemsView, createChangesView } from './panels.js';
 import { createUI, h, ICONS } from './ui.js';
 import { VFS, basename, decode, dirname, join, normalize } from './vfs.js';
 
@@ -167,6 +169,7 @@ export async function createIDE(o = {}) {
     onContextMenu: ({ path, dir, x, y }) => contextMenu(path, dir, x, y),
     onDelete: (paths) => removePaths(paths),
     onDropFiles: (dir, files) => run(() => upload(dir, files)),
+    onMove: (from, to) => run(() => moveWithImports(from, to)),
   });
   const headBtn = (svg, title, fn) => { const b = h('button', { className: 'wik-icon-btn', title, onclick: fn }); b.innerHTML = svg; return b; };
   headButtons.append(
@@ -176,6 +179,27 @@ export async function createIDE(o = {}) {
     headBtn(ICONS.collapse, T.collapseAll, () => { for (const d of tree.expandedPaths()) tree.collapse(d); }),
   );
   const selectedDir = () => { const s = tree.selected(); return !s ? '' : vfs.isDir(s) ? s : dirname(s); };
+
+  // rename / move a file or folder, and fix the imports that point at it (TypeScript / JavaScript)
+  let tsx = null;
+  async function moveWithImports(from, to) {
+    const isDir = vfs.isDir(from);
+    let edits = [];
+    try { edits = tsx ? await tsx.fileRenameEdits(from, to, isDir) : []; } catch { edits = []; }
+    vfs.rename(from, to);
+    const mapPath = (p) => (p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+    let n = 0;
+    vfs.batch(() => {
+      for (const e of edits) {
+        const p = mapPath(e.path);
+        if (!vfs.isFile(p) || isVendor(p) || !e.changes.length) continue;
+        const text = vfs.readText(p);
+        const next = applyTextChanges(text, e.changes);
+        if (next !== text) { vfs.write(p, next); n++; }
+      }
+    });
+    if (n) log.info(T.importsUpdated(n));
+  }
 
   // ---- monaco ----
   log.info(T.loadingEditor);
@@ -205,6 +229,9 @@ export async function createIDE(o = {}) {
   ts.typescriptDefaults.setEagerModelSync(true);
   const addLib = (content, path) => { ts.typescriptDefaults.addExtraLib(content, path); ts.javascriptDefaults.addExtraLib(content, path); };
   addLib(ENV_DTS + (o.typescript?.env || ''), 'file:///node_modules/@types/web-ide-kit-env/index.d.ts');
+  // auto-import completions, Organize Imports, fixing imports on rename (see tsextras.js)
+  const uriOfPath = (p) => monaco.Uri.parse(`file:///${p.split('/').map(encodeURIComponent).join('/')}`);
+  tsx = setupTsExtras(monaco, { T, uriOf: uriOfPath, pathOf: (u) => decodeURIComponent(u.path.replace(/^\//, '')) });
   // extra declaration files (kintone.d.ts, ...). Kept here too, for the Vue / Svelte worker
   const extraFiles = {};
   const extraLibsReady = Promise.all((o.typescript?.extraLibs || []).map(async (lib) => {
@@ -453,6 +480,8 @@ export async function createIDE(o = {}) {
     if (e.isComposing || closed) return;
     if (o.mount && !e.composedPath().includes(root)) return;
     if (matchKeys(e, 'Mod+Shift+F')) { e.preventDefault(); e.stopPropagation(); search(); return; }
+    if (matchKeys(e, 'Mod+Shift+M')) { e.preventDefault(); e.stopPropagation(); showProblems(); return; }
+    if (matchKeys(e, 'Mod+Shift+G')) { e.preventDefault(); e.stopPropagation(); showChanges(); return; }
     if (matchKeys(e, 'Mod+P')) { e.preventDefault(); e.stopPropagation(); quickOpen(); return; }
     if (matchKeys(e, 'Mod+`') || (e.ctrlKey && e.code === 'Backquote')) { e.preventDefault(); term.focus(); return; }
     for (const a of actions) {
@@ -471,6 +500,11 @@ export async function createIDE(o = {}) {
     if (sel && !sel.includes('\n')) searchView.setQuery(sel);
     editors.openView({ id: 'search', title: T.search, render: (el) => searchView.render(el) });
   };
+  // problems (Ctrl/Cmd+Shift+M) and changes (Ctrl/Cmd+Shift+G)
+  const problemsView = createProblemsView({ monaco, vfs, isVendor, pathOf: editors.pathOf, open: (p, opts) => open(p, opts), icons, T });
+  const changesView = createChangesView({ vfs, dirty, savedOf: (p) => saved.get(p), open: (p, opts) => (opts.kind === 'diff' ? editors.open(p, opts) : open(p, opts)), icons, ui, T, log });
+  const showProblems = () => editors.openView({ id: 'problems', title: T.problems, render: (el) => problemsView.render(el) });
+  const showChanges = () => editors.openView({ id: 'changes', title: T.changes, render: (el) => changesView.render(el) });
   const quickOpen = () => ui.quickOpen(vfs.paths('', (p) => !isVendor(p)).sort(), { iconOf: (p) => icons.file(basename(p)), onPick: (p) => open(p) });
 
   // ---- commands ----
@@ -498,7 +532,7 @@ export async function createIDE(o = {}) {
   register('touch', { exclusive: false, usage: 'touch <file>', help: 'create a file', run: ([f]) => { const p = p0(f); if (!p) throw new Error('touch <file>'); if (!vfs.has(p)) vfs.write(p, ''); open(p); } });
   register('mkdir', { exclusive: false, usage: 'mkdir <dir>', help: 'create a folder', run: ([d]) => { const p = p0(d); if (!p) throw new Error('mkdir <dir>'); vfs.mkdir(p); tree.reveal(p); } });
   register('rm', { usage: 'rm <path>...', help: 'delete files or folders', run: (ps) => removePaths(ps.map(p0)) });
-  register('mv', { exclusive: false, usage: 'mv <from> <to>', help: 'move or rename', run: ([a, b]) => { if (!a || !b) throw new Error('mv <from> <to>'); let to = p0(b); if (vfs.isDir(to)) to = join(to, basename(p0(a))); vfs.rename(p0(a), to); tree.reveal(to); } });
+  register('mv', { exclusive: false, usage: 'mv <from> <to>', help: 'move or rename (imports that point at it are fixed)', run: async ([a, b]) => { if (!a || !b) throw new Error('mv <from> <to>'); let to = p0(b); if (vfs.isDir(to)) to = join(to, basename(p0(a))); await moveWithImports(p0(a), to); tree.reveal(to); } });
   register('cp', { exclusive: false, usage: 'cp <from> <to>', help: 'copy', run: ([a, b]) => { if (!a || !b) throw new Error('cp <from> <to>'); vfs.copy(p0(a), p0(b)); tree.reveal(p0(b)); } });
   register('grep', { exclusive: false, usage: 'grep <text|/regex/> [--all]', help: 'search file contents', run: (rest, { flags }) => {
     const pattern = rest.join(' ');
@@ -519,6 +553,8 @@ export async function createIDE(o = {}) {
   } });
   register('theme', { exclusive: false, usage: 'theme [name]', help: 'pick a color theme', run: (a) => (a.length ? themes.set(a.join(' ')) : pickTheme()) });
   register('download', { exclusive: false, usage: 'download [path]', help: 'download a file (a folder as zip)', run: ([p]) => download(p0(p || current || '')) });
+  register('problems', { exclusive: false, help: 'list every error and warning (Ctrl/Cmd+Shift+M)', run: () => showProblems() });
+  register('changes', { exclusive: false, help: 'what differs from the saved state; compare or revert (Ctrl/Cmd+Shift+G)', run: () => showChanges() });
   register('diff', { exclusive: false, usage: 'diff [file]', help: 'compare with the saved version', run: ([p]) => { const f = p ? p0(p) : current; if (f) editors.open(f, { kind: 'diff' }); } });
   for (const [n, c] of Object.entries(o.commands || {})) register(n, c);
 
@@ -536,10 +572,12 @@ export async function createIDE(o = {}) {
     const t = typeof o.title === 'function' ? o.title(ide) : o.title || '';
     titleEl.replaceChildren(t, n ? h('small', { textContent: `● ${n}` }) : '');
     const pos = currentEditor?.getPosition();
-    const probBtn = h('button', { title: T.problems, textContent: `⊗ ${problems.errors}  ⚠ ${problems.warnings}`, onclick: () => printProblems() });
+    const probBtn = h('button', { title: `${T.problems} (Ctrl/Cmd+Shift+M)`, textContent: `⊗ ${problems.errors}  ⚠ ${problems.warnings}`, onclick: () => showProblems() });
+    const changesBtn = n ? h('button', { title: `${T.changes} (Ctrl/Cmd+Shift+G)`, textContent: `● ${T.changesCount(n)}`, onclick: () => showChanges() }) : '';
     const extra = o.status?.(ide) || [];
     statusEl.replaceChildren(
       probBtn,
+      changesBtn,
       h('span', { textContent: current || '' }),
       h('span', { className: 'sp' }),
       ...extra.map((x) => (typeof x === 'string' ? h('span', { textContent: x }) : x)),
@@ -593,7 +631,7 @@ export async function createIDE(o = {}) {
 
   const ide = {
     vfs, monaco, root, log, ui, tree, editors, terminal: term, icons, typer, themes,
-    open, run, close, dirty, typecheck, format, upload, duplicate, quickOpen, search, download, pickTheme,
+    open, run, close, dirty, typecheck, format, upload, duplicate, quickOpen, search, showProblems, showChanges, download, pickTheme,
     openView: (v) => editors.openView(v), closeView: (id) => editors.closeView(id),
     markSaved: (entries) => { snapshot(entries); marks = null; tree.refresh(); editors.refreshTabs(); updateStatus(); },
     savedText: (p) => saved.get(p),

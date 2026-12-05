@@ -94,6 +94,13 @@ export const CSS = `
 .wik-search-line{display:flex;gap:8px;cursor:pointer;padding:2px 2px 2px 24px;white-space:nowrap;overflow:hidden}
 .wik-search-line .ln{color:var(--wik-muted);min-width:28px;text-align:right;font-size:12px}
 .wik-search-line .txt{overflow:hidden;text-overflow:ellipsis;font-family:var(--wik-mono,monospace);font-size:12px}
+.wik-problem .sev{min-width:14px;text-align:center}
+.wik-problem.error .sev{color:#f14c4c}.wik-problem.warning .sev{color:#cca700}
+.wik-problem .txt{flex:1;font-family:inherit;font-size:12.5px}
+.wik-change .badge{min-width:14px;text-align:center;font-size:12px;font-weight:600}
+.wik-change .badge.added{color:#73c991}.wik-change .badge.modified{color:#e2c08d}.wik-change .badge.deleted{color:#f14c4c;}
+.wik-change.deleted .name{text-decoration:line-through;opacity:.75}
+.wik-change .wik-search-toggle{margin-left:auto;visibility:hidden}.wik-change:hover .wik-search-toggle{visibility:visible}
 .wik-search-line mark{background:rgba(234,92,0,.33);color:inherit;border:1px solid rgba(234,92,0,.6);border-radius:2px}
 .wik-form{max-width:860px;padding:20px 28px 60px}
 .wik-form h2{font-size:20px;font-weight:600;margin:0 0 4px}

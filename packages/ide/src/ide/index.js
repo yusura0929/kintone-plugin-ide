@@ -13,7 +13,7 @@ import { setupRecord } from './record.js';
 import { registerSnippets } from './snippets.js';
 import { setupBridge } from '../bridge/host.js';
 import { createLock, LOCK_FILE } from '../lock/lock.js';
-import { setLock, getSandbox } from '../sandbox/host.js';
+import { setLock, getSandbox, warmSandbox } from '../sandbox/host.js';
 import { setupSave } from './actions/save.js';
 import { setupRelease } from './actions/release.js';
 import { setupZip } from './actions/zip.js';
@@ -32,6 +32,7 @@ export function openIDE() {
 }
 
 async function start() {
+  const t0 = performance.now();
   const appId = kintone.app.getId();
   const recordId = kintone.app.record.getId();
   // 画面と kintone の型を、ハッシュを照合してから読む
@@ -209,12 +210,21 @@ async function start() {
   if (fresh && kind === 'plugin') ctx.openIconMaker();
   if (!(F.kind in ctx.record)) log.warn(`フィールド「${F.kind}」(プラグイン / カスタマイズ)が無いので、プラグインとして開きました`);
   if (sources.from === 'archive') log.info(`${sources.name} を読み込みました。次に保存すると zip で保存し直します`);
-  log.ok(`準備ができました(${KIND_LABEL})。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter ${kind === 'plugin' ? 'インストール' : 'アプリに反映'} / Ctrl/Cmd+P ファイルへ移動`);
+  log.ok(`準備ができました(${KIND_LABEL}・${((performance.now() - t0) / 1000).toFixed(1)} 秒)。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter ${kind === 'plugin' ? 'インストール' : 'アプリに反映'} / Ctrl/Cmd+P ファイルへ移動`);
   if (!canInstall()) log.warn(`${location.hostname} は INSTALL_HOSTS に無いので、インストールはできません(パッケージとダウンロードはできます)`);
   // package.json の通りに node_modules をそろえる(2回目からはブラウザのキャッシュから)
   ide.run(() => ctx.npmRestore({ quiet: true }));
   ctx.checkFieldsFresh();
   setTimeout(() => cleanupCaches().catch(() => {}), 5000); // 古い版のキャッシュを消す
+  // ビルドの準備(esbuild の wasm)を、手が空いたときに先に始めておく。整形を使うなら Prettier も
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 800));
+  idle(async () => {
+    try {
+      const ms = await warmSandbox({ log: ctx.log });
+      if (ms !== undefined) ctx.log.info(`ビルドの準備ができました(${(ms / 1000).toFixed(1)} 秒)`);
+      if (ctx.settings.format) await (await getSandbox({ log: ctx.log })).call('format', { text: '', options: { parser: 'typescript' } }).catch(() => {});
+    } catch (e) { ctx.log.warn(`ビルドの準備に失敗しました: ${e.message}`); }
+  });
   window.__kintonePluginIDE = ctx;
   return ctx;
 }

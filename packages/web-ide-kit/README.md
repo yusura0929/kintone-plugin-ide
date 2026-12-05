@@ -6,6 +6,9 @@ Most in-browser IDEs with a file tree and a terminal run Node.js through WebCont
 
 - **Explorer**: virtual scrolling (tens of thousands of files), Material Icon Theme icons, in-place rename / create (like VS Code), drag & drop, upload by dropping files, download (folders as zip)
 - **Editor**: the plain `monaco-editor`, with tabs and splits (dockview), preview tabs, diff with the saved version, Ctrl/Cmd+P quick open, color themes
+- **Search**: Ctrl/Cmd+Shift+F searches and replaces across files (case, whole word, regular expressions, files to include)
+- **Problems / Changes**: Ctrl/Cmd+Shift+M lists every error and warning (click to jump); Ctrl/Cmd+Shift+G lists what differs from the saved state (compare, revert one or all). Also from the status bar
+- **TypeScript extras**: completing an export of another file adds the import; Organize Imports (Shift+Alt+O); renaming or moving a file or folder fixes the imports that point at it
 - **Languages**: TypeScript / JavaScript with automatic type acquisition for `package.json` dependencies, `tsconfig.json` support, **Vue and Svelte** (Volar), **YAML** (monaco-yaml), CSS / SCSS / Less / HTML / JSON, Prettier formatting, Emmet
 - **Terminal**: xterm.js with a command registry (`ls`, `cat`, `grep`, `mv`, `format`, … and your own)
 - **Virtual file system**: an in-memory `VFS` with change events and zip import / export
