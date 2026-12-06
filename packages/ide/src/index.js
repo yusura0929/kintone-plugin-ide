@@ -4,7 +4,7 @@
  *
  *   使い方(アプリの「JavaScript / CSSでカスタマイズ」に入れる数行):
  *     (async () => {
- *       const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.9.0');
+ *       const { setup } = await import('https://esm.sh/kintone-plugin-ide@0.9.1');
  *       setup({ installHosts: ['example.cybozu.com'] });
  *     })();
  */
@@ -24,6 +24,10 @@ const open = () => openIDE().catch((e) => { console.error(e); alert('IDEを開�
 
 // 詳細画面のヘッダーに「IDEで開く」を出す。URL に ide=1 があれば自動で開く
 function attach() {
+  // kintone はレコードを移っても画面を読み直さないことがある。前のレコードの IDE が開いたままなら閉じる
+  // (保存していない変更があれば確かめる。下書きはブラウザに残る)
+  const stale = window.__kintonePluginIDE;
+  if (stale && String(stale.recordId) !== String(kintone.app.record.getId())) Promise.resolve(stale.ide?.close?.()).catch(() => {});
   const space = kintone.app.record.getHeaderMenuSpaceElement();
   if (space && !space.querySelector('.kpi-open')) {
     const b = el('button', { className: 'kpi-open kintoneplugin-button-normal', textContent: 'IDEで開く' });

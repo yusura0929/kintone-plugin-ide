@@ -75,10 +75,10 @@ export const isArchiveName = (n) => /\.(zip|tar|tgz|tar\.gz)$/i.test(n);
  */
 export function archiveRoot(paths) {
   const files = paths.filter((p) => !p.endsWith('/') && !p.includes('node_modules/'));
-  for (const marker of ['manifest.json', 'customize.json', 'package.json']) {
-    const hit = files.filter((p) => p === marker || p.endsWith(`/${marker}`)).sort((a, b) => a.length - b.length)[0];
-    if (hit) return hit.slice(0, -marker.length);
-  }
+  // 目印のあるフォルダのうち、一番浅いもの(奥のフォルダの manifest.json より、根の package.json を優先する)
+  const MARKERS = ['manifest.json', 'customize.json', 'package.json'];
+  const dirs = files.filter((p) => MARKERS.includes(p.split('/').pop())).map((p) => p.slice(0, p.lastIndexOf('/') + 1));
+  if (dirs.length) return dirs.sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length)[0];
   const tops = new Set(files.map((p) => (p.includes('/') ? p.split('/')[0] + '/' : '')));
   return tops.size === 1 && !tops.has('') ? [...tops][0] : '';
 }

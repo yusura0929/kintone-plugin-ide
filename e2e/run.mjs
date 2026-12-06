@@ -326,27 +326,33 @@ await test('IDE: アセット(kintone に添付した zip)だけで開いて、�
 await test('IDE: IDE 自体のソース(依存は vendor/ に束ねずに)を IDE の中でビルドし、できた JS で IDE が開いて動く', async (page) => {
   const { execFileSync } = await import('node:child_process');
   const { existsSync, readFileSync, writeFileSync } = await import('node:fs');
-  const { unzipSync, strFromU8 } = await import('fflate');
   const ideDir = new URL('../packages/ide/', import.meta.url).pathname;
   const { version } = JSON.parse(readFileSync(ideDir + 'package.json', 'utf8'));
   const zipPath = `${ideDir}release/kintone-plugin-ide-src-${version}.zip`;
   execFileSync('node', ['scripts/pack-source.mjs', 'release'], { cwd: ideDir });
-  const entries = Object.entries(unzipSync(readFileSync(zipPath))).map(([p, b]) => [p, /\.(png|ttf|wasm)$/.test(p) ? 'base64:' + Buffer.from(b).toString('base64') : strFromU8(b)]);
+  const zipB64 = readFileSync(zipPath).toString('base64');
   // 依存はプロジェクトの中から読むので、esm.sh には行かない
   const blocked = [];
   await page.route(/^https:\/\/esm\.sh\//, (route) => { blocked.push(route.request().url()); return route.abort(); });
   await goto(page, '/pages/ide.html');
   await page.waitForFunction(() => window.ready || window.failed, null, { timeout: 90000 });
-  const built = await page.evaluate(async (entries) => {
+  const built = await page.evaluate(async (b64) => {
     const ctx = window.__kintonePluginIDE;
     ctx.settings.bridge = false;
-    ctx.ide.vfs.batch(() => { for (const c of ctx.ide.vfs.list('')) ctx.ide.vfs.remove(c.path); });
-    ctx.addFiles(entries);
+    ctx.confirm = async () => true;
+    // 本物の取り込み(ドラッグ&ドロップ)で入れる。根の判定(奥の templates/params/manifest.json に引っ張られない)も確かめる
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'kintone-plugin-ide-src.zip', { type: 'application/zip' }));
+    document.elementFromPoint(600, 400).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    for (let i = 0; i < 100 && !ctx.ide.vfs.isFile('vendor/fflate/package.json'); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!ctx.ide.vfs.isFile('src/sandbox/runner.js')) throw new Error('取り込めていない: ' + ctx.state.sourcePaths().slice(0, 8).join(','));
+    if (ctx.ide.vfs.isFile('src/desktop.ts')) ctx.ide.vfs.remove('src/desktop.ts');
     // テストの入口: 画面の部品はこのテスト用のサーバーから
     ctx.ide.vfs.write('src/desktop.js', "import { setup } from './index.js';\nwindow.__selfBuilt = true;\nconst { kit, integrity } = window.__kitForSelf;\nsetup({ installHosts: [location.hostname], cdn: { kit }, integrity: { [kit]: integrity } });\n");
     const r = await ctx.buildOnly({ prod: true });
     return new TextDecoder().decode(r.outputs.get('desktop.js'));
-  }, entries);
+  }, zipB64);
   assert(built.length > 100000, `出力が小さすぎる: ${built.length}`);
   assert(!blocked.length, `esm.sh を読もうとした: ${blocked.slice(0, 3).join(' ')}`);
   writeFileSync(`${ideDir}release/self-desktop.js`, built);
