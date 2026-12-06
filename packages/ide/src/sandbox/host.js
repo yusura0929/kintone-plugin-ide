@@ -2,7 +2,8 @@
 // iframe は sandbox="allow-scripts" だけ(別オリジン扱い・kintone のログインは使えない)。
 // さらに中の CSP で通信を止めてあるので、中のコードが外と話せるのは、ここに頼むときだけ。
 // ここで受ける頼みごとは決めたものだけ(CDN の決まった場所からの取得、npm のパッケージ、決まったモジュール)。
-import RUNNER from 'virtual:sandbox-runner';
+// ビルド係(runner.js)は別に束ねて、コードを文字列で入れる(?bundle: node のビルドでも IDE の中のビルドでも同じ)
+import RUNNER from './runner.js?bundle';
 import { CONFIG } from '../config.js';
 import { fetchVerified, fetchTextVerified, moduleTextVerified } from '../secure/fetch.js';
 

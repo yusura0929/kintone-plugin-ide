@@ -1,5 +1,5 @@
 // 反映先で動く中継(wrap.js が JS の前に入れる)。外の変数を使わないこと。
-// ビルドの時に esbuild で縮めて、文字列として本体に入る(build.mjs の virtual:bridge-runtime)
+// 文字列として本体に入る(wrap.js が ?raw で読む)
 (function runtime(meta) {
   var K = window.kintone, C = window.console;
   var src = (document.currentScript && document.currentScript.src) || '';

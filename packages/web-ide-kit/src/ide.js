@@ -244,7 +244,8 @@ export async function createIDE(o = {}) {
     } catch (e) { log.warn(`types: ${lib.url || p} (${e.message})`); }
   }));
   const typer = createTypeAcquirer({ addLib: (c, p) => addLib(c, p), cdn: o.cdn?.types, log: { info: () => {}, warn: (t) => console.warn(t) } });
-  const depsOf = () => { try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); return { ...pkg.devDependencies, ...pkg.dependencies }; } catch { return {}; } };
+  // "file:vendor/foo" のようにプロジェクトの中を指す依存は、CDN から型を取らない
+  const depsOf = () => { try { const pkg = JSON.parse(vfs.readText('package.json') || '{}'); return Object.fromEntries(Object.entries({ ...pkg.devDependencies, ...pkg.dependencies }).filter(([, r]) => !/^(file|link):/.test(String(r)))); } catch { return {}; } };
   // コードに書いたサブパス("dayjs/plugin/utc" など)の型も取る。パッケージの入口からは辿れないことがある
   const SOURCE = /\.(m|c)?(t|j)sx?$|\.vue$|\.svelte$/;
   const IMPORT_SPEC = /(?:from\s*|import\s*\(\s*|import\s+)['"]([^'".\/][^'"\n]*)['"]/g;

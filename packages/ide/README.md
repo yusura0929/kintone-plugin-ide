@@ -138,6 +138,19 @@ GitHub のリリースにある `kintone-plugin-ide-<版>.zip` に、IDE 本体(
 入っていないもの(今まで通り CDN): npm のパッケージ、Svelte / Vue のコンパイラ、npm パッケージの型、アイコン検索。
 自分で作るときは `node scripts/pack-assets.mjs`(`build` と `pin-kit` のあと)。
 
+## IDE 自体を IDE の中でビルドする
+
+GitHub のリリースにある `kintone-plugin-ide-src-<版>.zip`(自分で作るときは `node scripts/pack-source.mjs`)を、カスタマイズのレコードで `import` する。
+依存(署名・esbuild-plugin-browser・fflate)は束ねずに `vendor/` に入っていて、package.json の `"file:vendor/..."` で指す(CDN からは取らない)。
+`src/desktop.js` に setup の設定を書いてビルドし、IDE のアプリ(まずは複製)に反映する。
+
+特別な読み込みは import の書き方で表してあり、node のビルドと IDE の中のビルドで同じ意味になる。
+- `./runner.js?bundle` … sandbox の中で動くビルド係を別に束ねて、文字列で入れる
+- `./runtime.js?raw` / `*.d.ts?raw` … 反映先の中継、kintone の型を文字列で
+
+画面(web-ide-kit・monaco)・esbuild・TypeScript・Prettier などはビルド済みのものを使う(CDN か、アセットの zip)。
+`template` コマンドのテンプレートは npm 版のビルドだけが持つ(手元のビルドでは一覧が空になる)。
+
 ## CDN から読むものの守り
 
 kintone の中で動くので、外から読むコードは kintone の権限で動いてしまう。そのため、次のようにしてある。

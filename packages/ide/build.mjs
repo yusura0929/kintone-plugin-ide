@@ -7,21 +7,20 @@ import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-// sandbox の iframe の中で動くビルド係(src/sandbox/runner.js)。先に1ファイルにして、文字列として本体に入れる
-const runner = await esbuild.build({
-  entryPoints: ['src/sandbox/runner.js'], bundle: true, write: false, format: 'esm', target: 'es2020',
-  minify: true, legalComments: 'none', charset: 'utf8', logLevel: 'warning', external: ['https://*'],
-});
-const runnerCode = runner.outputFiles[0].text;
-// 反映先に入れる中継(src/bridge/runtime.js)を縮めて、文字列として本体に入れる
-// (式だけだと「使っていない」として消されるので、変数に入れて export してから、その式だけを取り出す)
-const runtimeMin = (await esbuild.transform(`export const __bridgeRuntime = ${readFileSync('src/bridge/runtime.js', 'utf8').replace(/^\/\/.*\n/gm, '').trim().replace(/;$/, '')};`, { minify: true, format: 'esm', target: 'es2015', legalComments: 'none' })).code;
-const runtimeCode = /^(?:var|const|let)\s+[\w$]+\s*=\s*([^]*?);\s*export\s*\{[^}]*\};?\s*$/.exec(runtimeMin.trim())?.[1]?.replace(/^\((function[^]*)\)$/, '$1') || '';
-if (!/^function/.test(runtimeCode)) throw new Error('bridge runtime: 縮めた結果が関数ではありません');
-const virtualRunner = { name: 'sandbox-runner', setup(b) {
-  b.onResolve({ filter: /^virtual:bridge-runtime$/ }, () => ({ path: 'bridge-runtime', namespace: 'virtual' }));
-  b.onResolve({ filter: /^virtual:sandbox-runner$/ }, () => ({ path: 'runner', namespace: 'virtual' }));
-  b.onLoad({ filter: /.*/, namespace: 'virtual' }, (a) => ({ contents: `export default ${JSON.stringify(a.path === 'bridge-runtime' ? runtimeCode : runnerCode)};`, loader: 'js' }));
+// IDE の中でもビルドできるように、特別な読み込みは import の書き方(?raw / ?bundle)で表す。
+// esbuild-plugin-browser と同じ意味になるよう、node のビルドでも同じものを扱う
+//   ?raw    … 中身を文字列で(kintone の型、反映先に入れる中継)
+//   ?bundle … そのファイルを別に束ねて、コードを文字列で(sandbox の iframe の中で動くビルド係)
+const queries = { name: 'queries', setup(b) {
+  b.onResolve({ filter: /\?(raw|bundle)$/ }, (a) => {
+    const [file, kind] = a.path.split('?');
+    return { path: join(a.resolveDir, file), namespace: `q-${kind}` };
+  });
+  b.onLoad({ filter: /.*/, namespace: 'q-raw' }, (a) => ({ contents: `export default ${JSON.stringify(readFileSync(a.path, 'utf8'))};`, loader: 'js' }));
+  b.onLoad({ filter: /.*/, namespace: 'q-bundle' }, async (a) => {
+    const r = await esbuild.build({ entryPoints: [a.path], bundle: true, write: false, format: 'esm', target: 'es2020', minify: true, legalComments: 'none', charset: 'utf8', logLevel: 'warning', external: ['https://*'] });
+    return { contents: `export default ${JSON.stringify(r.outputFiles[0].text)};`, loader: 'js', watchFiles: Object.keys(r.metafile?.inputs || {}) };
+  });
 } };
 // テンプレート(templates/<name>/)を1つの JSON にまとめて dist/templates/ に置く。
 // IDE は `template <name>` で CDN から一度だけ取ってくる。取ったものは、ここで入れたハッシュと照合する
@@ -48,9 +47,8 @@ const common = {
   legalComments: 'inline',
   banner: { js: `/* kintone-plugin-ide v${version} (src/ からビルド) */` },
   logLevel: 'info',
-  loader: { '.d.ts': 'text' },
-  define: { __KPI_VERSION__: JSON.stringify(version), __KPI_TEMPLATES__: JSON.stringify(templates) },
-  plugins: [virtualRunner],
+  define: { __KPI_TEMPLATES__: JSON.stringify(templates) },
+  plugins: [queries],
 };
 const builds = [
   { ...common, format: 'esm', outfile: 'dist/index.js', external: ['https://*', 'fflate', 'kintone-plugin-web-signer', 'esbuild-plugin-browser'] },

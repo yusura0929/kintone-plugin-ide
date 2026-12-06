@@ -62,5 +62,6 @@ jobs:
         run: |
           ver=${GITHUB_REF_NAME#ide-v}
           [ -f packages/ide/release/kintone-plugin-ide-assets-$ver.zip ] || node packages/ide/scripts/pack-assets.mjs packages/ide/release
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "kintone-plugin-ide $ver" --notes "npm: kintone-plugin-ide@$ver（npm での公開は承認のあと）。CDN を使わずに使うときは kintone-plugin-ide-$ver.zip を（中の README.txt を参照）。"
-          gh release upload "$GITHUB_REF_NAME" packages/ide/release/kintone-plugin-ide-$ver.zip packages/ide/release/kintone-plugin-ide-assets-$ver.zip --clobber
+          node packages/ide/scripts/pack-source.mjs packages/ide/release
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "kintone-plugin-ide $ver" --notes "npm: kintone-plugin-ide@$ver（npm での公開は承認のあと）。CDN を使わずに使うときは kintone-plugin-ide-$ver.zip を（中の README.txt を参照）。IDE 自体を手元でビルドするときは kintone-plugin-ide-src-$ver.zip を IDE で import。"
+          gh release upload "$GITHUB_REF_NAME" packages/ide/release/kintone-plugin-ide-$ver.zip packages/ide/release/kintone-plugin-ide-assets-$ver.zip packages/ide/release/kintone-plugin-ide-src-$ver.zip --clobber

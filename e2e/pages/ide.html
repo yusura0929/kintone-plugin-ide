@@ -95,17 +95,26 @@
   window.mockFiles = files;
 })();
 </script>
-<script src="/packages/ide/dist/kintone-plugin-ide.iife.js"></script>
 <script type="module">
+const q = new URLSearchParams(location.search);
+const loadScript = (src) => new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error(src)); document.body.append(el); });
 const kit = new URL('/packages/web-ide-kit/dist/bundle.js', location.href).href;
 const integrity = (await (await fetch('/packages/web-ide-kit/dist/integrity.json')).json()).files['bundle.js'];
 const templates = new URL('/packages/ide/dist/templates/', location.href).href;
-if (new URLSearchParams(location.search).get('assets')) {
+window.__kitForSelf = { kit, integrity };
+if (q.get('self')) {
+  // IDE の中でビルドした IDE(入口の desktop.js が setup まで呼ぶ)
+  await loadScript(q.get('self'));
+} else if (q.get('assets')) {
+  await loadScript('/packages/ide/dist/kintone-plugin-ide.iife.js');
   // CDN を使わない形: アセットの zip をアプリ9に添付してあることにする(CDN の URL はそのまま)
   const { version } = await (await fetch('/packages/ide/package.json')).json();
   const bytes = new Uint8Array(await (await fetch(`/packages/ide/release/kintone-plugin-ide-assets-${version}.zip`)).arrayBuffer());
   window.mockFiles.set('asset1', { name: `kintone-plugin-ide-assets-${version}.zip`, type: 'application/zip', bytes });
   KintonePluginIDE.setup({ installHosts: [location.hostname], assets: { app: 9, field: 'assets' } });
-} else KintonePluginIDE.setup({ installHosts: [location.hostname], cdn: { kit, templates }, integrity: { [kit]: integrity } });
+} else {
+  await loadScript('/packages/ide/dist/kintone-plugin-ide.iife.js');
+  KintonePluginIDE.setup({ installHosts: [location.hostname], cdn: { kit, templates }, integrity: { [kit]: integrity } });
+}
 try { await window.__openKintonePluginIDE(); window.ready = true; } catch (e) { window.failed = e.message; }
 </script></body></html>

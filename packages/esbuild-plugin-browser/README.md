@@ -51,9 +51,12 @@ const result = await esbuild.build({
 | `import W from './calc.worker.ts?worker'` | そのファイルを別に束ねた Web Worker のクラス(`new W()`)。blob から起動するので、置き場所を問わず動く |
 | `import text from './query.sql?raw'` | 中身をそのまま文字列で(バイナリなら `Uint8Array`) |
 | `import url from './logo.png?url'` | data URL |
+| `import code from './runner.js?bundle'` | そのファイルを別に束ねた ES モジュールのコードを文字列で(iframe や blob で動かすコードを埋め込む) |
 | `.py` `.sql` `.csv` `.tsv` `.xml` `.txt` `.md` `.html` `.svg` | 文字列(Pyodide に渡す Python など) |
 | `.wasm` | `Uint8Array` |
 | 画像・フォントなどのバイナリ | data URL |
+
+package.json の依存に `"foo": "file:vendor/foo"` と書くと、プロジェクトの中のフォルダをそのパッケージとして読む(CDN は使わない)。入口は `exports`(browser / import / module / default)、無ければ `browser` / `module` / `main`。
 
 相対 import は拡張子を省ける(`.ts` / `.tsx` / `.js` / `.svelte.ts` / `index.*` を探す)。`./foo.js` と書いて `foo.ts` を指す書き方も通る。
 

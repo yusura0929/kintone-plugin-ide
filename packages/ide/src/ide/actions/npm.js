@@ -2,7 +2,7 @@
 // パッケージは node_modules/ に置いてツリーに出す。ビルドすると esbuild が js にバンドルするので、
 // プラグインにはそれで入る。node_modules そのものはレコードに保存しない(package.json から入れ直せる)。
 import { NODE_MODULES } from '../../config.js';
-import { parseInstallArg, readPackageJson, registryInfo, resolveRange, releaseAgeDays, MIN_RELEASE_AGE_DAYS } from '../../npm/registry.js';
+import { parseInstallArg, readPackageJson, registryInfo, resolveRange, releaseAgeDays, MIN_RELEASE_AGE_DAYS, isLocalDep, remoteDeps } from '../../npm/registry.js';
 import { fetchPackage, fetchSubpath, pkgDir } from '../../npm/vendor.js';
 import { kb } from '../../util/bytes.js';
 
@@ -37,7 +37,7 @@ export function setupNpm(ctx) {
 
   // package.json の通りに node_modules をそろえる(npm ci 相当)
   async function npmRestore({ force = false, quiet = false } = {}) {
-    const deps = readPackageJson(files).dependencies;
+    const deps = remoteDeps(readPackageJson(files).dependencies); // file: の依存はプロジェクトの中にある
     const names = Object.keys(deps);
     for (const n of installedNames()) if (!deps[n]) { ctx.dropFiles(filesOf(n)); log.info(`- ${n}(package.json に無いので外しました)`); }
     let fetched = 0;
@@ -80,6 +80,7 @@ export function setupNpm(ctx) {
     const d = readPackageJson(files).dependencies;
     if (!Object.keys(d).length) return log.info('(なし)');
     for (const [n, r] of Object.entries(d)) {
+      if (isLocalDep(r)) { log.plain(`${n}@${r}  \x1b[36mプロジェクトの中\x1b[0m`); continue; }
       const v = vendored(n);
       log.plain(`${n}@${r}  ${v ? `\x1b[32m${v.version}\x1b[0m` : '\x1b[31m未取得(npm install)\x1b[0m'}`);
     }
@@ -88,6 +89,7 @@ export function setupNpm(ctx) {
     const d = readPackageJson(files).dependencies;
     if (!Object.keys(d).length) { log.info('dependencies は空です'); return; }
     for (const [n, r] of Object.entries(d)) {
+      if (isLocalDep(r)) continue;
       const { version } = await registryInfo(n);
       const cur = vendored(n)?.version || r;
       (cur === version ? log.info : log.warn)(`${n}: ${cur} → 最新 ${version}`);

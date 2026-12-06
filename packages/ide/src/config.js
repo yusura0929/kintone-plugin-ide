@@ -1,4 +1,7 @@
 // 既定値。環境ごとの値は setup({ ... }) で渡す(このファイルは書き換えない)
+import pkg from '../package.json' with { type: 'json' };
+
+export const VERSION = pkg.version;
 export const CONFIG = {
   FIELDS: {
     kind: 'kind', // ラジオボタン: プラグイン / カスタマイズ(KIND の値)
@@ -37,13 +40,13 @@ export const CONFIG = {
     prettier: 'https://esm.sh/prettier@3.10.1/standalone',
     prettierPlugins: Object.fromEntries(['babel', 'estree', 'typescript', 'postcss', 'html', 'markdown', 'yaml'].map((p) => [p, `https://esm.sh/prettier@3.10.1/plugins/${p}`])),
     // `template <name>` で取ってくるテンプレート(この IDE と同じ版の npm パッケージの中)
-    templates: `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@${typeof __KPI_VERSION__ !== 'undefined' ? __KPI_VERSION__ : '0.0.0'}/dist/templates/`,
+    templates: `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@${VERSION}/dist/templates/`,
     npm: 'https://esm.sh',
     registry: 'https://registry.npmjs.org',
   },
   // 決めておいたハッシュ(npm の tarball の中身と同じ)。ここに無い CDN のファイルは、初めて読んだときのハッシュを覚えて照合する
   INTEGRITY: {
-    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/bundle.js': 'sha384-D+3GAn7/qmBbsCudYLinCkTC9ec7x2IqJ5vP4ZJHMmkaM5tVm82Zt0V3dq3z5Flu',
+    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/bundle.js': 'sha384-pHva3FBpDTnlGoNoBP+tqVFl7F6ncPpDS/zIylzHZqV+sY+WMXjWOkLEmVZ11Za5',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js': 'sha384-+CyMCJ4nZ9j/iZ/jSUxUA0b1Lvk3ZgaROZEf+qwIYmpR93mFuB3CD/I+IlVtVZX1',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm': 'sha384-LXWlRoaOEeKSTpaBIIIPakNu0LfqVAepfsBdBq2CVyQzlcNsk6F71JAjtmHHoIm4',
     'https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts': 'sha384-wUZhLtVsiIruEv4mSf4Su1WpFiNi547QSG8kNA1ATN1HO10NBlbTyRUVZfhhCDHh',

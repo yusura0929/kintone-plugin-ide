@@ -293,7 +293,10 @@ await test('IDE: アセット(kintone に添付した zip)だけで開いて、�
   const { existsSync, readFileSync } = await import('node:fs');
   const ideDir = new URL('../packages/ide/', import.meta.url).pathname;
   const { version } = JSON.parse(readFileSync(ideDir + 'package.json', 'utf8'));
-  if (!existsSync(`${ideDir}release/kintone-plugin-ide-assets-${version}.zip`)) execFileSync('node', ['scripts/pack-assets.mjs', 'release'], { cwd: ideDir, stdio: 'inherit' });
+  const { statSync } = await import('node:fs');
+  const packPath = `${ideDir}release/kintone-plugin-ide-assets-${version}.zip`;
+  const newest = Math.max(statSync(ideDir + 'dist/kintone-plugin-ide.iife.js').mtimeMs, statSync(ideDir + '../web-ide-kit/dist/bundle.js').mtimeMs);
+  if (!existsSync(packPath) || statSync(packPath).mtimeMs < newest) execFileSync('node', ['scripts/pack-assets.mjs', 'release'], { cwd: ideDir, stdio: 'inherit' });
   const blocked = [];
   await page.route(/^https:\/\/(cdn\.jsdelivr\.net|esm\.sh|data\.jsdelivr\.com|registry\.npmjs\.org|api\.iconify\.design)\//, (route) => { blocked.push(route.request().url()); return route.abort(); });
   // 前のテストで手元に置いたもの(Cache Storage・覚えたハッシュ)は使わない
@@ -318,6 +321,46 @@ await test('IDE: アセット(kintone に添付した zip)だけで開いて、�
   // 遮断したものは、プロジェクトの npm(テンプレートの kuc)だけ
   const unexpected = blocked.filter((u) => !/esm\.sh\/(kintone-ui-component|lit|@lit)|registry\.npmjs\.org\/(kintone-ui-component|lit)|data\.jsdelivr\.com\/v1\/packages\/npm\/(kintone-ui-component|lit)|cdn\.jsdelivr\.net\/npm\/(kintone-ui-component|lit|@lit)/.test(u));
   assert(!unexpected.length, `CDN を読もうとした: ${unexpected.slice(0, 8).join(' ')}`);
+});
+
+await test('IDE: IDE 自体のソース(依存は vendor/ に束ねずに)を IDE の中でビルドし、できた JS で IDE が開いて動く', async (page) => {
+  const { execFileSync } = await import('node:child_process');
+  const { existsSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const ideDir = new URL('../packages/ide/', import.meta.url).pathname;
+  const { version } = JSON.parse(readFileSync(ideDir + 'package.json', 'utf8'));
+  const zipPath = `${ideDir}release/kintone-plugin-ide-src-${version}.zip`;
+  execFileSync('node', ['scripts/pack-source.mjs', 'release'], { cwd: ideDir });
+  const entries = Object.entries(unzipSync(readFileSync(zipPath))).map(([p, b]) => [p, /\.(png|ttf|wasm)$/.test(p) ? 'base64:' + Buffer.from(b).toString('base64') : strFromU8(b)]);
+  // 依存はプロジェクトの中から読むので、esm.sh には行かない
+  const blocked = [];
+  await page.route(/^https:\/\/esm\.sh\//, (route) => { blocked.push(route.request().url()); return route.abort(); });
+  await goto(page, '/pages/ide.html');
+  await page.waitForFunction(() => window.ready || window.failed, null, { timeout: 90000 });
+  const built = await page.evaluate(async (entries) => {
+    const ctx = window.__kintonePluginIDE;
+    ctx.settings.bridge = false;
+    ctx.ide.vfs.batch(() => { for (const c of ctx.ide.vfs.list('')) ctx.ide.vfs.remove(c.path); });
+    ctx.addFiles(entries);
+    // テストの入口: 画面の部品はこのテスト用のサーバーから
+    ctx.ide.vfs.write('src/desktop.js', "import { setup } from './index.js';\nwindow.__selfBuilt = true;\nconst { kit, integrity } = window.__kitForSelf;\nsetup({ installHosts: [location.hostname], cdn: { kit }, integrity: { [kit]: integrity } });\n");
+    const r = await ctx.buildOnly({ prod: true });
+    return new TextDecoder().decode(r.outputs.get('desktop.js'));
+  }, entries);
+  assert(built.length > 100000, `出力が小さすぎる: ${built.length}`);
+  assert(!blocked.length, `esm.sh を読もうとした: ${blocked.slice(0, 3).join(' ')}`);
+  writeFileSync(`${ideDir}release/self-desktop.js`, built);
+  // ビルドした IDE で開いて、その IDE でもビルドする
+  const p2 = await (await page.context().browser().newContext({ viewport: { width: 1280, height: 800 } })).newPage(); // 1つ目の下書きが残らない別の保存領域
+  await p2.goto(server.url + '/pages/ide.html?self=/packages/ide/release/self-desktop.js');
+  await p2.waitForFunction(() => window.ready || window.failed, null, { timeout: 90000 });
+  const r2 = await p2.evaluate(async () => {
+    if (window.failed) return { failed: window.failed };
+    const ctx = window.__kintonePluginIDE;
+    const b = await ctx.buildOnly({ prod: true });
+    return { self: !!window.__selfBuilt, out: b.outputs.size };
+  });
+  assert(!r2.failed && r2.self && r2.out >= 1, `ビルドした IDE: ${JSON.stringify(r2)}`);
 });
 
 await browser.close();

@@ -2,8 +2,9 @@
 // ビルドした JS を小さな関数で包んで、kintone.events.on の処理と console を差し替える(このファイルの中だけ。ほかのカスタマイズには影響しない)。
 // 届け先は同じブラウザの同じ kintone のタブだけ(BroadcastChannel)。外には出ない。IDE が開いていなければ、何も送らない。
 
-// 反映先で動く部分(bridge/runtime.js)。ビルドの時に縮めて文字列で入る
-import RUNTIME from 'virtual:bridge-runtime';
+// 反映先で動く部分(bridge/runtime.js)。中身を文字列で読み、行頭のコメントを除いて関数の式にする
+import RUNTIME_SOURCE from './runtime.js?raw';
+const RUNTIME = RUNTIME_SOURCE.replace(/^\s*\/\/.*$/gm, '').replace(/\n{2,}/g, '\n').trim().replace(/;$/, '');
 
 export const CHANNEL = 'kintone-plugin-ide';
 

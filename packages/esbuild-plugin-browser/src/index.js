@@ -16,7 +16,8 @@ const LOADERS = { ts: 'ts', mts: 'ts', cts: 'ts', tsx: 'tsx', js: 'js', mjs: 'js
 //   ?worker … そのファイルを別に束ねて、Web Worker のクラスにする(blob から起動するので、どこに置いても動く)
 //   ?raw    … 中身をそのまま文字列で(バイナリなら Uint8Array)
 //   ?url    … data URL で
-const QUERY = /\?(worker|raw|url)$/;
+//   ?bundle … そのファイルを別に束ねて(ES モジュール)、できたコードを文字列で(iframe や blob で動かすコードを埋め込む)
+const QUERY = /\?(worker|raw|url|bundle)$/;
 const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.css', '.svelte.ts', '.svelte.js', '/index.ts', '/index.tsx', '/index.js'];
 
 function readDeps(files) {
@@ -67,7 +68,35 @@ export function browserPlugin(o) {
         const ts = base.replace(/\.js$/, '.ts');
         return ts !== base && files.has(ts) ? ts : null;
       };
-      // ?worker / ?raw / ?url の付いた相対パス
+      // "file:" の依存: package.json の exports(browser / import / module / default の順)、無ければ browser / module / main
+      const pickTarget = (v, conds) => {
+        if (v == null) return null;
+        if (typeof v === 'string') return v;
+        if (Array.isArray(v)) { for (const x of v) { const t = pickTarget(x, conds); if (t) return t; } return null; }
+        for (const c of conds) if (c in v) { const t = pickTarget(v[c], conds); if (t) return t; }
+        return null;
+      };
+      const resolveLocalPackage = (dir, sub, kind) => {
+        dir = normalize(dir).replace(/\/$/, '');
+        let pkg = {};
+        try { const t = files.get(`${dir}/package.json`); pkg = t ? JSON.parse(typeof t === 'string' ? t : new TextDecoder().decode(t)) : {}; } catch { pkg = {}; }
+        const conds = kind === 'require-call' ? ['browser', 'require', 'default'] : ['browser', 'import', 'module', 'default'];
+        const key = sub ? `.${sub}` : '.';
+        let target = null;
+        if (pkg.exports != null) {
+          const map = typeof pkg.exports === 'string' || Array.isArray(pkg.exports) || !Object.keys(pkg.exports).some((k) => k.startsWith('.')) ? { '.': pkg.exports } : pkg.exports;
+          if (key in map) target = pickTarget(map[key], conds);
+          else for (const [k, v] of Object.entries(map)) {
+            const star = k.indexOf('*');
+            if (star < 0) continue;
+            const pre = k.slice(0, star), post = k.slice(star + 1);
+            if (key.startsWith(pre) && key.endsWith(post)) { const t = pickTarget(v, conds); target = t && t.replace('*', key.slice(pre.length, key.length - post.length)); break; }
+          }
+        }
+        if (!target) target = sub ? `.${sub}` : (typeof pkg.browser === 'string' && pkg.browser) || pkg.module || pkg.main || './index.js';
+        return findLocal(`/${dir}/${target.replace(/^\.\//, '')}`, '');
+      };
+      // ?worker / ?raw / ?url / ?bundle の付いた相対パス
       b.onResolve({ filter: QUERY }, (a) => {
         if (a.namespace === 'http' || !/^\.{0,2}\//.test(a.path)) return undefined;
         const kind = QUERY.exec(a.path)[1];
@@ -81,6 +110,16 @@ export function browserPlugin(o) {
       b.onLoad({ filter: /.*/, namespace: 'vfs-url' }, (a) => {
         const c = files.get(a.path);
         return { contents: c, loader: 'dataurl' };
+      });
+      // ?bundle: そのファイルを入口にもう一度束ねて、コードを文字列で
+      b.onLoad({ filter: /.*/, namespace: 'vfs-bundle' }, async (a) => {
+        const r = await b.esbuild.build({
+          entryPoints: [a.path], bundle: true, write: false, outfile: 'bundle.js', format: 'esm', target: b.initialOptions.target || 'es2020',
+          minify: !!b.initialOptions.minify, charset: 'utf8', logLevel: 'silent', define: b.initialOptions.define, legalComments: 'none',
+          plugins: [browserPlugin(o)],
+        }).catch((e) => e);
+        if (r.errors?.length) return { errors: r.errors };
+        return { contents: `export default ${JSON.stringify(r.outputFiles.find((f) => f.path.endsWith('.js')).text)};\n`, loader: 'js', warnings: r.warnings };
       });
       // Web Worker: そのファイルを入口にもう一度束ねて、blob から起動するクラスにする
       b.onLoad({ filter: /.*/, namespace: 'vfs-worker' }, async (a) => {
@@ -112,6 +151,11 @@ export function browserPlugin(o) {
         if (!range) {
           if (!warned.has(name)) { warned.add(name); log.warn?.(`${name} が package.json にありません(最新版を CDN から読みます)`); }
           return { path: esmShUrl(cdn, name, '', sub, { shared: sharedRuntimes.test(name) }), namespace: 'http' };
+        }
+        // "file:vendor/foo"(npm と同じ書き方): プロジェクトの中のフォルダを、そのパッケージとして読む
+        if (/^(file|link):/.test(range)) {
+          const found = resolveLocalPackage(range.replace(/^(file|link):(\.\/)?/, ''), sub, a.kind);
+          return found ? { path: found, namespace: 'vfs' } : { errors: [{ text: `${a.path} を ${range} の中に見つけられません` }] };
         }
         if (sharedRuntimes.test(name)) return { path: esmShUrl(cdn, name, range, sub, { shared: true }), namespace: 'http' };
         const local = resolvePackage && (await resolvePackage(name, sub, range));

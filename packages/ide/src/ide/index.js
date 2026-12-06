@@ -1,8 +1,8 @@
 // IDE を組み立てる。画面(ツリー・エディタ・ターミナル)は web-ide-kit。
 // ここでは kintone のレコードとのやりとり(読み込み・保存・パッケージ・インストール)をつなぐ。
-import { CONFIG, F, NODE_MODULES } from '../config.js';
-import KINTONE_EXTRA_DTS from '../kintone/extra.d.ts';
-import KINTONE_EVENTS_DTS from '../kintone/events.d.ts';
+import { CONFIG, F, NODE_MODULES, VERSION } from '../config.js';
+import KINTONE_EXTRA_DTS from '../kintone/extra.d.ts?raw';
+import KINTONE_EVENTS_DTS from '../kintone/events.d.ts?raw';
 import { loadKit, kitBase, loadKintoneDts, cleanupCaches } from '../deps.js';
 import { assetBlobUrl, assetsInfo } from '../assets.js';
 import { api, canInstall } from '../kintone/api.js';
@@ -216,7 +216,7 @@ async function start() {
   const ai = assetsInfo();
   if (ai) {
     log.info(`アセット: ${ai.name}(レコード ${ai.record}・${ai.count} 個・${(ai.size / 1048576).toFixed(1)} MB${ai.fresh ? '・取得' : '・手元'} ${ai.ms} ms)`);
-    if (ai.ide && typeof __KPI_VERSION__ !== 'undefined' && ai.ide !== __KPI_VERSION__) log.warn(`アセットは IDE ${ai.ide} 用です(この IDE は ${__KPI_VERSION__})。合う版のアセットを添付してください`);
+    if (ai.ide && ai.ide !== VERSION) log.warn(`アセットは IDE ${ai.ide} 用です(この IDE は ${VERSION})。合う版のアセットを添付してください`);
   }
   log.ok(`準備ができました(${KIND_LABEL}・${((performance.now() - t0) / 1000).toFixed(1)} 秒)。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter ${kind === 'plugin' ? 'インストール' : 'アプリに反映'} / Ctrl/Cmd+P ファイルへ移動`);
   if (!canInstall()) log.warn(`${location.hostname} は INSTALL_HOSTS に無いので、インストールはできません(パッケージとダウンロードはできます)`);

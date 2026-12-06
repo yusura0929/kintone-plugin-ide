@@ -70,7 +70,13 @@ async function depsOf(name, version) {
   }
   return depCache.get(key);
 }
+/** "file:vendor/foo" のようにプロジェクトの中を指す依存(取ってこない) */
+export const isLocalDep = (range) => /^(file|link):/.test(String(range || ''));
+/** CDN から取ってくる依存だけ */
+export const remoteDeps = (deps = {}) => Object.fromEntries(Object.entries(deps).filter(([, r]) => !isLocalDep(r)));
+
 export async function dependencyClosure(entries, { depth = 4, max = 300 } = {}) {
+  entries = entries.filter(([, r]) => !isLocalDep(r));
   const seen = new Set(entries.map(([n]) => n));
   let level = entries;
   for (let d = 0; d < depth && level.length && seen.size < max; d++) {

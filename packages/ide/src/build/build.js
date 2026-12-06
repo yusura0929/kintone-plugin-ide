@@ -2,7 +2,7 @@
 import { zipSync } from 'fflate';
 import { getSandbox } from '../sandbox/host.js';
 import { wrapBundle, shiftSourceMap, inlineSourceMap } from '../bridge/wrap.js';
-import { readPackageJson, dependencyClosure } from '../npm/registry.js';
+import { readPackageJson, dependencyClosure, isLocalDep } from '../npm/registry.js';
 import { kb, toBytes } from '../util/bytes.js';
 import { normalize, isVendor } from '../util/path.js';
 import { pkgDir, subFile } from '../npm/vendor.js';
@@ -76,7 +76,7 @@ async function createBundler(files, log, { prod = false, vendor, lock, bridge } 
   }
   for (const p of files.keys()) if (isVendor(p) && /\/package\.json$/.test(p)) snapshot.push([p, files.get(p)]);
   // kpi-lock.json に版の記録があれば、範囲ではなくその版でビルドする(コンパイラ・ランタイムの版が毎回同じになる)
-  const dependencies = Object.fromEntries(Object.entries(readPackageJson(files).dependencies).map(([n, r]) => [n, lock?.pkg(n, r)?.version || r]));
+  const dependencies = Object.fromEntries(Object.entries(readPackageJson(files).dependencies).map(([n, r]) => [n, isLocalDep(r) ? r : lock?.pkg(n, r)?.version || r]));
   // sandbox から取ってよいのは、依存(と、その依存)のパッケージだけ
   sandbox.allow(await dependencyClosure(Object.entries(dependencies)));
   const session = `s${++sessionSeq}`;
