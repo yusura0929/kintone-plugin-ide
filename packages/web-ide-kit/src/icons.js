@@ -1,4 +1,5 @@
 // File and folder icons from the VS Code "Material Icon Theme" (MIT, github.com/material-extensions/vscode-material-icon-theme).
+import { assetUrl } from './verify.js';
 // The manifest (name → icon) is read once; each SVG is loaded by the browser only when it is shown.
 
 // file extension → VS Code language id, for icons the manifest gives by language (ts, js, json, ...)
@@ -12,13 +13,13 @@ const LANGUAGE_OF = {
 
 export function createIcons({ cdn = 'https://cdn.jsdelivr.net/npm/material-icon-theme@5.40.0' } = {}) {
   let manifest = null;
-  const ready = fetch(`${cdn}/dist/material-icons.json`)
+  const ready = fetch(assetUrl(`${cdn}/dist/material-icons.json`))
     .then((r) => (r.ok ? r.json() : null))
     .then((m) => { manifest = m; })
     .catch(() => {});
   const url = (name) => {
     const def = manifest?.iconDefinitions[name];
-    return def ? `${cdn}/icons/${def.iconPath.split('/').pop()}` : null;
+    return def ? assetUrl(`${cdn}/icons/${def.iconPath.split('/').pop()}`) : null;
   };
   /** icon URL for a file name (null until the manifest is loaded, or for no icon) */
   function file(name) {

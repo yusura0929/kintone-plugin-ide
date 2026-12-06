@@ -4,6 +4,7 @@ import { CONFIG, F, NODE_MODULES } from '../config.js';
 import KINTONE_EXTRA_DTS from '../kintone/extra.d.ts';
 import KINTONE_EVENTS_DTS from '../kintone/events.d.ts';
 import { loadKit, kitBase, loadKintoneDts, cleanupCaches } from '../deps.js';
+import { assetBlobUrl, assetsInfo } from '../assets.js';
 import { api, canInstall } from '../kintone/api.js';
 import { loadSettings, saveSettings } from '../util/settings.js';
 import { downloadBlob } from '../util/dom.js';
@@ -79,6 +80,8 @@ async function start() {
   const ide = await createIDE({
     vfs,
     base: kitBase(),
+    // アセットを使う設定なら、ワーカー・CSS・フォント・テーマ・アイコンもそこから
+    assetUrl: (u) => assetBlobUrl(u),
     // 整形は sandbox の中の Prettier で(画面の側では外のコードを動かさない)
     formatter: async (text, options) => (await getSandbox({ log: ctx.log })).call('format', { text, options }),
     locale: 'ja',
@@ -210,6 +213,11 @@ async function start() {
   if (fresh && kind === 'plugin') ctx.openIconMaker();
   if (!(F.kind in ctx.record)) log.warn(`フィールド「${F.kind}」(プラグイン / カスタマイズ)が無いので、プラグインとして開きました`);
   if (sources.from === 'archive') log.info(`${sources.name} を読み込みました。次に保存すると zip で保存し直します`);
+  const ai = assetsInfo();
+  if (ai) {
+    log.info(`アセット: ${ai.name}(レコード ${ai.record}・${ai.count} 個・${(ai.size / 1048576).toFixed(1)} MB${ai.fresh ? '・取得' : '・手元'} ${ai.ms} ms)`);
+    if (ai.ide && typeof __KPI_VERSION__ !== 'undefined' && ai.ide !== __KPI_VERSION__) log.warn(`アセットは IDE ${ai.ide} 用です(この IDE は ${__KPI_VERSION__})。合う版のアセットを添付してください`);
+  }
   log.ok(`準備ができました(${KIND_LABEL}・${((performance.now() - t0) / 1000).toFixed(1)} 秒)。help でコマンド一覧。Ctrl/Cmd+S 保存 / Ctrl/Cmd+B ビルド / Ctrl/Cmd+Enter ${kind === 'plugin' ? 'インストール' : 'アプリに反映'} / Ctrl/Cmd+P ファイルへ移動`);
   if (!canInstall()) log.warn(`${location.hostname} は INSTALL_HOSTS に無いので、インストールはできません(パッケージとダウンロードはできます)`);
   // package.json の通りに node_modules をそろえる(2回目からはブラウザのキャッシュから)

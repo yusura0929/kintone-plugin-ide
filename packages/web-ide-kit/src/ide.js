@@ -2,7 +2,7 @@
 import { CSS } from './css.js';
 import { messages } from './i18n.js';
 import { createIcons } from './icons.js';
-import { fetchVerifiedText } from './verify.js';
+import { fetchVerifiedText, assetUrl, setAssetResolver } from './verify.js';
 import { installMonacoEnvironment, DEFAULT_COMPILER_OPTIONS, ENV_DTS, compilerOptionsFromJson, stripJsonComments } from './monaco.js';
 import { setupLanguages } from './frameworks.js';
 import { createEditors } from './editors.js';
@@ -34,6 +34,7 @@ function matchKeys(e, spec) {
  */
 export async function createIDE(o = {}) {
   const base = o.base;
+  if (o.assetUrl) setAssetResolver(o.assetUrl); // CDN の代わりに手元のファイルを使う(ワーカー・CSS・フォント・テーマ・アイコン)
   const T = messages(o.locale, o.messages);
   const vfs = o.vfs instanceof VFS ? o.vfs : new VFS(o.files || []);
   const isVendor = o.isVendor || (() => false);
@@ -72,9 +73,9 @@ export async function createIDE(o = {}) {
     const cssHash = integrity.files?.['index.css'];
     if (cssHash) {
       // checked against the hash fixed at build time. url(...) inside are made absolute (fonts are next to the CSS)
-      const text = (await fetchVerifiedText(cssUrl, cssHash)).replace(/url\((['"]?)(?!data:|https?:|\/)([^'")]+)\1\)/g, (_, q, u) => `url(${q}${new URL(u, cssUrl).href}${q})`);
+      const text = (await fetchVerifiedText(cssUrl, cssHash)).replace(/url\((['"]?)(?!data:|https?:|\/)([^'")]+)\1\)/g, (_, q, u) => `url(${q}${assetUrl(new URL(u, cssUrl).href)}${q})`);
       if (!document.getElementById('wik-css')) document.head.append(h('style', { id: 'wik-css', textContent: text }));
-    } else document.head.append(h('link', { id: 'wik-css', rel: 'stylesheet', href: cssUrl }));
+    } else document.head.append(h('link', { id: 'wik-css', rel: 'stylesheet', href: assetUrl(cssUrl) }));
   }
   // shadow: the IDE lives in a shadow root, so the page's CSS can't reach it (and ours stays inside).
   // Off by default: monaco's mouse hover (types, error messages) does not work inside a shadow root.

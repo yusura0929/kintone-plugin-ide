@@ -47,6 +47,10 @@
       db.record.更新日時.value = now();
       return { revision: String(db.revision) };
     }
+    if (key === 'GET records' && String(body.app) === '9') { // アセットのアプリ
+      const a = files.get('asset1');
+      return { records: a ? [{ $id: { type: '__ID__', value: '1' }, assets: { type: 'FILE', value: [fileEntry('asset1')] } }] : [] };
+    }
     if (key === 'GET records') {
       const rec = { ...clone(db.record), $revision: { type: '__REVISION__', value: String(db.revision) } };
       const out = body.fields ? Object.fromEntries(body.fields.map((f) => [f, rec[f]])) : rec;
@@ -96,6 +100,12 @@
 const kit = new URL('/packages/web-ide-kit/dist/bundle.js', location.href).href;
 const integrity = (await (await fetch('/packages/web-ide-kit/dist/integrity.json')).json()).files['bundle.js'];
 const templates = new URL('/packages/ide/dist/templates/', location.href).href;
-KintonePluginIDE.setup({ installHosts: [location.hostname], cdn: { kit, templates }, integrity: { [kit]: integrity } });
+if (new URLSearchParams(location.search).get('assets')) {
+  // CDN を使わない形: アセットの zip をアプリ9に添付してあることにする(CDN の URL はそのまま)
+  const { version } = await (await fetch('/packages/ide/package.json')).json();
+  const bytes = new Uint8Array(await (await fetch(`/packages/ide/release/kintone-plugin-ide-assets-${version}.zip`)).arrayBuffer());
+  window.mockFiles.set('asset1', { name: `kintone-plugin-ide-assets-${version}.zip`, type: 'application/zip', bytes });
+  KintonePluginIDE.setup({ installHosts: [location.hostname], assets: { app: 9, field: 'assets' } });
+} else KintonePluginIDE.setup({ installHosts: [location.hostname], cdn: { kit, templates }, integrity: { [kit]: integrity } });
 try { await window.__openKintonePluginIDE(); window.ready = true; } catch (e) { window.failed = e.message; }
 </script></body></html>

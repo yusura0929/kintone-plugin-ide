@@ -2,7 +2,7 @@
 // Workers are separate files next to this one. A page can't start a worker from another origin (a CDN),
 // so each worker is started from a tiny blob that imports the real file.
 import * as monaco from 'monaco-editor';
-import { workerBootstrap } from './verify.js';
+import { workerBootstrap, assetUrl } from './verify.js';
 
 const WORKERS = {
   typescript: 'ts', javascript: 'ts', css: 'css', scss: 'css', less: 'css',
@@ -29,7 +29,7 @@ export function installMonacoEnvironment(base, integrity = {}) {
         const files = [[url, hash]];
         if (label === 'volar' && integrity.ts) files.unshift([integrity.ts.url, integrity.ts.integrity]);
         code = workerBootstrap(files);
-      } else code = `importScripts(${JSON.stringify(url)});`;
+      } else code = `importScripts(${JSON.stringify(assetUrl(url))});`;
       return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { name: label });
     },
   };

@@ -1,3 +1,4 @@
+import { assetUrl } from './verify.js';
 // Themes: VS Code's own colors for dark / light / high contrast, plus the themes of the "monaco-themes"
 // package (MIT), loaded from a CDN when picked. The IDE's colors (explorer, tabs, menus) follow the editor's.
 const DARK = {
@@ -66,7 +67,7 @@ export function createThemes({ monaco, root, cdn = 'https://cdn.jsdelivr.net/npm
   async function load(t) {
     if (!t.file) return { id: t.base, ui: t.ui };
     if (!loaded.has(t.id)) {
-      loaded.set(t.id, fetch(`${cdn}/themes/${encodeURIComponent(t.file)}.json`).then((r) => { if (!r.ok) throw new Error(`theme ${t.id}: ${r.status}`); return r.json(); })
+      loaded.set(t.id, fetch(assetUrl(`${cdn}/themes/${encodeURIComponent(t.file)}.json`)).then((r) => { if (!r.ok) throw new Error(`theme ${t.id}: ${r.status}`); return r.json(); })
         .then((data) => {
           const id = `wik-${t.id.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
           monaco.editor.defineTheme(id, data);

@@ -30,6 +30,11 @@ export interface SetupOptions {
   cdn?: Record<string, unknown>;
   /** cdn で変えた URL のハッシュ({ URL: 'sha384-...' })。無ければ初めて読んだときのハッシュを覚えて照合する */
   integrity?: Record<string, string>;
+  /**
+   * CDN の代わりに、kintone のアプリに添付したアセットの zip(kintone-plugin-ide-assets-<版>.zip)から読む。
+   * record を省くと、field に添付のある一番新しいレコード。読んだ zip はブラウザに置き、差し替わるまで使い回す
+   */
+  assets?: { app: number | string; field?: string; record?: number | string } | null;
 }
 
 export interface IDEHandle {

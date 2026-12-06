@@ -54,6 +54,11 @@ export interface IDEOptions {
   prettier?: Record<string, unknown>;
   /** where dist/ is served from (required when the kit is loaded from a blob: URL, e.g. dist/bundle.js after checking its hash) */
   base?: string;
+  /**
+   * use files you host yourself instead of the CDN: given the original URL (a worker, the CSS, a font, a theme, an icon,
+   * TypeScript), return the URL to load instead (e.g. a blob: URL), or undefined to keep it. Hashes are still checked
+   */
+  assetUrl?: (url: string) => string | undefined;
   /** how to load CDN modules used by the editor (Prettier). Default: import(). Pass one that checks hashes first */
   importModule?: (url: string) => Promise<any>;
   /** format with your own function instead of loading Prettier in the page (e.g. run Prettier in a sandboxed iframe). options includes `parser` */

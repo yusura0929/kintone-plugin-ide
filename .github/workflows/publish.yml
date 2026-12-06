@@ -18,7 +18,7 @@ on:
 
 permissions:
   id-token: write # OIDC に必要
-  contents: read
+  contents: write # ide のとき、CDN を使わない配布物を GitHub のリリースに付ける
 
 jobs:
   publish:
@@ -55,3 +55,12 @@ jobs:
         run: node packages/ide/scripts/check-pins.mjs ${{ steps.pkg.outputs.dir }}
       - run: npm stage publish
         working-directory: ${{ steps.pkg.outputs.dir }}
+      - name: CDN を使わない配布物(IDE 本体とアセットの zip)を GitHub のリリースに付ける
+        if: startsWith(github.ref_name, 'ide-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=${GITHUB_REF_NAME#ide-v}
+          [ -f packages/ide/release/kintone-plugin-ide-assets-$ver.zip ] || node packages/ide/scripts/pack-assets.mjs packages/ide/release
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "kintone-plugin-ide $ver" --notes "npm: kintone-plugin-ide@$ver（npm での公開は承認のあと）。CDN を使わずに使うときは kintone-plugin-ide-$ver.zip を（中の README.txt を参照）。"
+          gh release upload "$GITHUB_REF_NAME" packages/ide/release/kintone-plugin-ide-$ver.zip packages/ide/release/kintone-plugin-ide-assets-$ver.zip --clobber

@@ -4,13 +4,20 @@
 
 const CACHE = 'web-ide-kit:cdn:v1';
 
+// 置き換え先: ホストが CDN の代わりに持っているファイル(例: kintone に添付したアセットの blob: URL)。
+// 元の URL を渡すと、使う URL を返す。照合するハッシュは元の URL のまま
+let resolver = null;
+export function setAssetResolver(fn) { resolver = typeof fn === 'function' ? fn : null; }
+export const assetUrl = (url) => (resolver && url ? resolver(url) || url : url);
+
 // shared by the page and the worker bootstrap (keep it self-contained: it is stringified)
 async function verifiedText(url, integrity) {
   const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
   const hash = async (buf) => `sha384-${b64(await crypto.subtle.digest('SHA-384', buf))}`;
   const name = 'web-ide-kit:cdn:v1';
   let cache = null;
-  try { cache = integrity && typeof caches !== 'undefined' ? await caches.open(name) : null; } catch { cache = null; }
+  const local = /^blob:/.test(url); // 手元のファイル(置き換え先)はキャッシュしない
+  try { cache = integrity && !local && typeof caches !== 'undefined' ? await caches.open(name) : null; } catch { cache = null; }
   if (cache) {
     try {
       const hit = await cache.match(url);
@@ -21,7 +28,7 @@ async function verifiedText(url, integrity) {
       }
     } catch { /* ignore */ }
   }
-  const res = await fetch(url, integrity ? { integrity, credentials: 'omit' } : { credentials: 'omit' }).catch((e) => { throw new Error(`${url}: ${integrity ? 'could not load it, or its content does not match its hash (it may have been tampered with)' : e.message}`); });
+  const res = await fetch(url, integrity && !local ? { integrity, credentials: 'omit' } : { credentials: 'omit' }).catch((e) => { throw new Error(`${url}: ${integrity ? 'could not load it, or its content does not match its hash (it may have been tampered with)' : e.message}`); });
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   const buf = await res.arrayBuffer();
   if (integrity && (await hash(buf)) !== integrity) throw new Error(`${url}: the content does not match its hash (it may have been tampered with)`);
@@ -29,7 +36,7 @@ async function verifiedText(url, integrity) {
   return new TextDecoder().decode(buf);
 }
 
-export const fetchVerifiedText = verifiedText;
+export const fetchVerifiedText = (url, integrity) => verifiedText(assetUrl(url), integrity);
 
 /**
  * Code for a classic worker that loads `files` (in order) after checking their hashes, then runs them.
@@ -41,7 +48,7 @@ export function workerBootstrap(files) {
 const __q = []; self.onmessage = (e) => { __q.push(e); };
 const verifiedText = (${verifiedText.toString()});
 (async () => {
-  const files = ${JSON.stringify(files)};
+  const files = ${JSON.stringify(files.map(([u, i]) => [assetUrl(u), i]))};
   const texts = [];
   for (const [url, integrity] of files) texts.push(await verifiedText(url, integrity));
   self.onmessage = null;

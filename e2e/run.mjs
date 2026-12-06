@@ -288,6 +288,38 @@ await test('IDE: template params を取ってきて、そのままビルドで�
   assert(out.zip > 30000 && out.name === 'パラメータ管理', `ビルド結果: ${JSON.stringify(out)}`);
 });
 
+await test('IDE: アセット(kintone に添付した zip)だけで開いて、ビルド・整形・テンプレートができる(CDN は遮断)', async (page) => {
+  const { execFileSync } = await import('node:child_process');
+  const { existsSync, readFileSync } = await import('node:fs');
+  const ideDir = new URL('../packages/ide/', import.meta.url).pathname;
+  const { version } = JSON.parse(readFileSync(ideDir + 'package.json', 'utf8'));
+  if (!existsSync(`${ideDir}release/kintone-plugin-ide-assets-${version}.zip`)) execFileSync('node', ['scripts/pack-assets.mjs', 'release'], { cwd: ideDir, stdio: 'inherit' });
+  const blocked = [];
+  await page.route(/^https:\/\/(cdn\.jsdelivr\.net|esm\.sh|data\.jsdelivr\.com|registry\.npmjs\.org|api\.iconify\.design)\//, (route) => { blocked.push(route.request().url()); return route.abort(); });
+  // 前のテストで手元に置いたもの(Cache Storage・覚えたハッシュ)は使わない
+  await goto(page, '/pages/ide.html?kind=' + encodeURIComponent('プラグイン') + '&assets=1');
+  await page.waitForFunction(() => window.ready || window.failed, null, { timeout: 120000 });
+  const failed = await page.evaluate(() => window.failed);
+  assert(!failed, `開けなかった: ${failed}`);
+  const r = await page.evaluate(async () => {
+    const ctx = window.__kintonePluginIDE;
+    ctx.confirm = async () => true;
+    ctx.ide.vfs.write('src/desktop.ts', "const  a = [1,2,3]\nkintone.events.on('app.record.index.show', (e) => { console.log(a); return e; });\n");
+    await ctx.ide.commands.exec('format src/desktop.ts');
+    const formatted = ctx.ide.vfs.readText('src/desktop.ts');
+    const b = await ctx.buildOnly({ prod: true });
+    await ctx.ide.commands.exec('template params').catch(() => {});
+    return { formatted, zip: b?.contentsZip?.length ?? 0, hasForm: ctx.ide.vfs.isFile('src/form.ts'), css: !!document.getElementById('wik-css'), themeIcon: !!document.querySelector('img[src^="blob:"]') };
+  });
+  assert(r.formatted.includes('const a = [1, 2, 3];'), `整形されていない: ${r.formatted}`);
+  assert(r.zip > 1000, 'ビルドできていない');
+  assert(r.hasForm, 'テンプレートを入れられない');
+  assert(r.css && r.themeIcon, `画面の CSS / アイコン: ${JSON.stringify(r)}`);
+  // 遮断したものは、プロジェクトの npm(テンプレートの kuc)だけ
+  const unexpected = blocked.filter((u) => !/esm\.sh\/(kintone-ui-component|lit|@lit)|registry\.npmjs\.org\/(kintone-ui-component|lit)|data\.jsdelivr\.com\/v1\/packages\/npm\/(kintone-ui-component|lit)|cdn\.jsdelivr\.net\/npm\/(kintone-ui-component|lit|@lit)/.test(u));
+  assert(!unexpected.length, `CDN を読もうとした: ${unexpected.slice(0, 8).join(' ')}`);
+});
+
 await browser.close();
 server.close();
 const failed = results.filter(([, ok]) => !ok);

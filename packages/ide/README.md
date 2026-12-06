@@ -122,6 +122,22 @@ import { buildPlugin, generateKey, pack, unpack } from 'kintone-plugin-ide';
 - 版と中身のハッシュは `kpi-lock.json` に記録して、ソースと一緒に保存する(下の「CDN から読むものの守り」)。いつ誰が開いても同じ版・同じ中身になる。`npm install <名前>` で、その範囲の最新に取り直す。
 - sandbox から取ってこられるのは、package.json の依存(と、その依存)のパッケージだけ。package.json に無いものを import すると、ビルドが止まる。
 
+## CDN を使わずに使う(アセットを kintone に添付する)
+
+GitHub のリリースにある `kintone-plugin-ide-<版>.zip` に、IDE 本体(1ファイル版)・設定の例・アセットの zip・説明が入っている。
+
+1. アセット用のアプリ(添付ファイルのフィールド `assets`)に `kintone-plugin-ide-assets-<版>.zip` を添付する。IDE を使う人が閲覧できるようにする
+2. IDE のアプリのカスタマイズに `kintone-plugin-ide.iife.js` と、次のような設定を入れる
+   ```js
+   KintonePluginIDE.setup({ installHosts: ['example.cybozu.com'], assets: { app: 12, field: 'assets' } });
+   ```
+3. 「IDEで開く」。初回にアセット(約 13MB)を取得してブラウザ(IndexedDB)に置き、添付が差し替わるまで使い回す
+
+アセットは「CDN の URL ごとの写し」で、IDE はその URL を読む代わりにアセットから取る。照合するハッシュは CDN のときと同じ(IDE に決めてあるもの)。
+入っているもの: 画面(web-ide-kit)・TypeScript・esbuild・kintone の型・manifest の検証・Prettier・Sass / Less / YAML・テンプレート・テーマ・アイコン。
+入っていないもの(今まで通り CDN): npm のパッケージ、Svelte / Vue のコンパイラ、npm パッケージの型、アイコン検索。
+自分で作るときは `node scripts/pack-assets.mjs`(`build` と `pin-kit` のあと)。
+
 ## CDN から読むものの守り
 
 kintone の中で動くので、外から読むコードは kintone の権限で動いてしまう。そのため、次のようにしてある。

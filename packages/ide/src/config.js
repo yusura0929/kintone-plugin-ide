@@ -14,6 +14,8 @@ export const CONFIG = {
   // kind のラジオボタンの選択肢
   KIND: { plugin: 'プラグイン', customize: 'カスタマイズ' },
   INSTALL_HOSTS: [], // インストールしてよい環境(setup の installHosts で渡す)。空ならインストールしない
+  // CDN の代わりに使うアセット(kintone のアプリに添付した zip)。{ app, field = 'assets', record? }。null なら CDN から(src/assets.js)
+  ASSETS: null,
   CDN: {
     // 画面(ツリー・エディタ・ターミナル)。1ファイル版(bundle.js)を、ハッシュを照合してから読む。
     // ワーカー・CSS・TypeScript は、web-ide-kit が中に持っているハッシュで照合する
@@ -41,7 +43,7 @@ export const CONFIG = {
   },
   // 決めておいたハッシュ(npm の tarball の中身と同じ)。ここに無い CDN のファイルは、初めて読んだときのハッシュを覚えて照合する
   INTEGRITY: {
-    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/bundle.js': 'sha384-9rk6QHiC/dzsXpailHtRfchghFo9st/hZsHFaHbJRhApY3jUPT3eOznVMADW8tWF',
+    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/bundle.js': 'sha384-D+3GAn7/qmBbsCudYLinCkTC9ec7x2IqJ5vP4ZJHMmkaM5tVm82Zt0V3dq3z5Flu',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js': 'sha384-+CyMCJ4nZ9j/iZ/jSUxUA0b1Lvk3ZgaROZEf+qwIYmpR93mFuB3CD/I+IlVtVZX1',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm': 'sha384-LXWlRoaOEeKSTpaBIIIPakNu0LfqVAepfsBdBq2CVyQzlcNsk6F71JAjtmHHoIm4',
     'https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts': 'sha384-wUZhLtVsiIruEv4mSf4Su1WpFiNi547QSG8kNA1ATN1HO10NBlbTyRUVZfhhCDHh',
@@ -66,7 +68,8 @@ function merge(target, src) {
   }
 }
 // integrity: { URL: 'sha384-...' }。cdn で URL を変えたときに、そのハッシュを足す(無ければ初めて読んだときのものを覚える)
-export function configure({ installHosts, fields, kind, cdn, integrity } = {}) {
+export function configure({ installHosts, fields, kind, cdn, integrity, assets } = {}) {
   merge(CONFIG, { INSTALL_HOSTS: installHosts, FIELDS: fields, KIND: kind, CDN: cdn, INTEGRITY: integrity });
+  if (assets !== undefined) CONFIG.ASSETS = assets && { field: 'assets', ...assets };
   return CONFIG;
 }

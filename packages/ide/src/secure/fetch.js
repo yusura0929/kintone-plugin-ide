@@ -3,6 +3,7 @@
 //   integrity なし … 初めて読んだときのハッシュを覚えて(IndexedDB)、次からはそれと照合する(TOFU)
 // 確かめた中身は Cache Storage に置き、次からは通信しない(開くのが速くなる)。置いたものも毎回照合する。
 import { idbGet, idbSet } from '../util/idb.js';
+import { assetsReady, assetEntry } from '../assets.js';
 
 const CACHE = 'kintone-plugin-ide:cdn:v1';
 const PIN = (url) => `pin:${url}`;
@@ -38,6 +39,20 @@ export function fetchVerified(url, o = {}) {
 }
 
 async function load(url, { integrity, pin = true, cache: useCache = true, lookup, record } = {}) {
+  // 0. アセット(kintone に添付した写し)にあれば、そこから。照合は IDE に決めてあるハッシュ、無ければアセットの記録と
+  await assetsReady();
+  const packed = assetEntry(url);
+  if (packed) {
+    const buf = packed.data.slice().buffer;
+    const want = integrity || packed.integrity;
+    const actual = await sha384(buf);
+    if (want && actual !== want) {
+      const e = new IntegrityError(url, want, actual, false, false);
+      e.message = `${url} のアセットの中身が決めておいたものと違うので、読み込みを止めました(アセットの zip がこの IDE の版と合っていないか、書き換えられています)`;
+      throw e;
+    }
+    return buf;
+  }
   const locked = !integrity && pin ? lookup?.(url) : undefined;
   const pinned = integrity || locked ? undefined : pin ? await idbGet(PIN(url)) : undefined;
   const expected = integrity || locked || pinned;

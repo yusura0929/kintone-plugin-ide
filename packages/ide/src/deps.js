@@ -26,7 +26,7 @@ export { integrityOf };
 // 先読み: 詳細画面を開いた時点で、画面・型・esbuild を手元に置いておく(「IDEで開く」を押してからの待ちを減らす)
 let prefetched = false;
 export function prefetch() {
-  if (prefetched || typeof caches === 'undefined') return;
+  if (prefetched || typeof caches === 'undefined' || CONFIG.ASSETS?.app) return; // アセットを使うなら先読みは要らない
   prefetched = true;
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
   idle(async () => {
