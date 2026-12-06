@@ -3,13 +3,24 @@ import { downloadBlob } from '../util/dom.js';
 import { normalize } from '../util/path.js';
 import { saveSettings } from '../util/settings.js';
 import { SAMPLES } from './sample.js';
-import { forgetPin, clearCdnCache } from '../secure/fetch.js';
+import { forgetPin, clearCdnCache, fetchTextVerified } from '../secure/fetch.js';
+import { CONFIG, TEMPLATES } from '../config.js';
 import { dropCachedPackage } from '../npm/vendor.js';
 
 export function commandsFor(ctx) {
   const { log, settings } = ctx;
   const plugin = ctx.kind() === 'plugin';
   const pluginOnly = (name) => () => log.warn(`${name} はプラグインのときだけ使えます`);
+  // 今のファイルを入れ替える(sample / template)。node_modules は残す
+  async function replaceFiles(title, files, open) {
+    const cur = ctx.state.sourcePaths();
+    if (cur.length && !(await ctx.confirm(`${title} に入れ替えます`, `今のファイル(${cur.length} 個)は消えます。保存するまでレコードは変わりません`, { ok: '入れ替える', danger: true }))) return false;
+    ctx.ide.vfs.batch(() => { for (const c of ctx.ide.vfs.list('')) if (c.name !== 'node_modules') ctx.ide.vfs.remove(c.path); });
+    ctx.addFiles(files);
+    if (open && files.some(([p]) => p === open)) ctx.openFile(open);
+    return true;
+  }
+  const templateList = () => Object.entries(TEMPLATES).map(([n, t]) => `  ${n.padEnd(10)} ${t.title}(${t.kind === 'plugin' ? 'プラグイン' : 'カスタマイズ'}): ${t.description}`).join('\n');
   const cmds = {
     npm: {
       usage: 'npm <install|uninstall|ls|outdated|view> …',
@@ -33,12 +44,24 @@ export function commandsFor(ctx) {
       run: async ([name]) => {
         const files = SAMPLES[name];
         if (!files) return log.error(`sample ${Object.keys(SAMPLES).join(' | ')}`);
-        const cur = ctx.state.sourcePaths();
-        if (cur.length && !(await ctx.confirm(`${name} のサンプルに入れ替えます`, `今のファイル(${cur.length} 個)は消えます。保存するまでレコードは変わりません`, { ok: '入れ替える', danger: true }))) return;
-        ctx.ide.vfs.batch(() => { for (const c of ctx.ide.vfs.list('')) if (c.name !== 'node_modules') ctx.ide.vfs.remove(c.path); });
-        ctx.addFiles(Object.entries(files));
-        ctx.openFile('src/desktop.ts');
+        if (!(await replaceFiles(`${name} のサンプル`, Object.entries(files), 'src/desktop.ts'))) return;
         log.ok(`${name} のサンプルを入れました`);
+        return ctx.npmRestore();
+      },
+    },
+    template: {
+      usage: 'template [名前]', help: 'テンプレートを CDN から一度だけ取ってきて入れ替える(引数なしで一覧)',
+      run: async ([name]) => {
+        if (!name) return Object.keys(TEMPLATES).length ? log.info(`テンプレート:\n${templateList()}`) : log.warn('この版にはテンプレートがありません');
+        const t = TEMPLATES[name];
+        if (!t) return log.error(`テンプレート ${name} はありません。template で一覧`);
+        if ((t.kind === 'plugin') !== plugin) return log.warn(`${t.title} は${t.kind === 'plugin' ? 'プラグイン' : 'カスタマイズ'}用です`);
+        const url = `${CONFIG.CDN.templates.replace(/\/?$/, '/')}${name}.json`;
+        log.info(`${t.title} を取得しています… ${url}`);
+        // 中身はこの IDE に入っているハッシュと照合する(覚えたハッシュには頼らない)
+        const data = JSON.parse(await fetchTextVerified(url, { integrity: t.integrity, pin: false, cache: false }));
+        if (!(await replaceFiles(t.title, data.files, data.open))) return;
+        log.ok(`${t.title} を入れました(${data.files.length} 個のファイル)。ここからはこのレコードのファイルとして自由に直せます`);
         return ctx.npmRestore();
       },
     },

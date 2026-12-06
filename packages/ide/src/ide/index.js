@@ -200,7 +200,7 @@ async function start() {
   if (fresh) {
     vfs.batch(() => { for (const [p, t] of Object.entries(scaffold(kind, ctx.projectName()))) vfs.write(p, t); });
     if (kind === 'plugin') vfs.write('image/icon.png', await letterIcon(ctx.projectName()));
-    log.info(`${KIND_LABEL}の最小限のファイルを置きました。保存すると残ります(サンプルは sample で)`);
+    log.info(`${KIND_LABEL}の最小限のファイルを置きました。保存すると残ります(サンプルは sample、テンプレートは template で)`);
   }
   await ctx.restoreDraft();
   ide.editors.preload();

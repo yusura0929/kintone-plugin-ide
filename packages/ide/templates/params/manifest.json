@@ -1,0 +1,11 @@
+{
+  "manifest_version": 1,
+  "version": "0.1.0",
+  "type": "APP",
+  "name": { "ja": "パラメータ管理", "en": "Parameters" },
+  "description": { "ja": "アプリごとの設定値を、入れ子の画面で管理する", "en": "Per-app parameters with a nested settings screen" },
+  "icon": "image/icon.png",
+  "desktop": { "js": ["js/desktop.js"], "css": [] },
+  "mobile": { "js": ["js/desktop.js"], "css": [] },
+  "config": { "html": "html/config.html", "js": ["js/config.js"], "css": [] }
+}

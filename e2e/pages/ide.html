@@ -95,6 +95,7 @@
 <script type="module">
 const kit = new URL('/packages/web-ide-kit/dist/bundle.js', location.href).href;
 const integrity = (await (await fetch('/packages/web-ide-kit/dist/integrity.json')).json()).files['bundle.js'];
-KintonePluginIDE.setup({ installHosts: [location.hostname], cdn: { kit }, integrity: { [kit]: integrity } });
+const templates = new URL('/packages/ide/dist/templates/', location.href).href;
+KintonePluginIDE.setup({ installHosts: [location.hostname], cdn: { kit, templates }, integrity: { [kit]: integrity } });
 try { await window.__openKintonePluginIDE(); window.ready = true; } catch (e) { window.failed = e.message; }
 </script></body></html>

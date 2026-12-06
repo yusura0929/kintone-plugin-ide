@@ -54,7 +54,8 @@ async function load(url, { integrity, pin = true, cache: useCache = true, lookup
   // 2. 取ってくる(integrity があればブラウザも照合する)
   const res = await fetch(url, integrity ? { integrity, credentials: 'omit' } : { credentials: 'omit' }).catch((e) => {
     if (integrity && /integrity|SRI/i.test(String(e))) throw new IntegrityError(url, integrity, '(ブラウザが拒否)', false);
-    throw new Error(`${url} を読めませんでした: ${e.message}`);
+    // ブラウザはハッシュの不一致を「Failed to fetch」としか返さないことがある
+    throw new Error(`${url} を読めませんでした: ${e.message}${integrity ? '(通信の失敗か、中身が決めておいたハッシュと違うか)' : ''}`);
   });
   if (!res.ok) throw new Error(`${url} を読めませんでした (${res.status})`);
   const buf = await res.arrayBuffer();

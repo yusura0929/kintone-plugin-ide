@@ -1,0 +1,8 @@
+{
+  "name": "params-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "kintone-ui-component": "1.26.0"
+  }
+}

@@ -34,6 +34,8 @@ export const CONFIG = {
     // 整形(sandbox の中で動かす)
     prettier: 'https://esm.sh/prettier@3.10.1/standalone',
     prettierPlugins: Object.fromEntries(['babel', 'estree', 'typescript', 'postcss', 'html', 'markdown', 'yaml'].map((p) => [p, `https://esm.sh/prettier@3.10.1/plugins/${p}`])),
+    // `template <name>` で取ってくるテンプレート(この IDE と同じ版の npm パッケージの中)
+    templates: `https://cdn.jsdelivr.net/npm/kintone-plugin-ide@${typeof __KPI_VERSION__ !== 'undefined' ? __KPI_VERSION__ : '0.0.0'}/dist/templates/`,
     npm: 'https://esm.sh',
     registry: 'https://registry.npmjs.org',
   },
@@ -46,6 +48,8 @@ export const CONFIG = {
   },
 };
 export const F = CONFIG.FIELDS;
+// テンプレートの一覧とハッシュ(ビルドで入れる)。取ってくる場所を変えても、中身はこのハッシュで照合する
+export const TEMPLATES = typeof __KPI_TEMPLATES__ !== 'undefined' ? __KPI_TEMPLATES__ : {};
 export const BINARY_PREFIX = 'base64:';
 export const SETTINGS_KEY = 'kintone-plugin-ide:settings';
 export const NODE_MODULES = 'node_modules/';

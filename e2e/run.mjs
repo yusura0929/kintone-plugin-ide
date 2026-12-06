@@ -258,6 +258,36 @@ await test('IDE: fields.ts で event.record にアプリの型が付く', async 
   assert(marks.some((m) => /string/.test(m) && /number/.test(m)), `型が付いていない: ${JSON.stringify(marks)}`);
 });
 
+await test('IDE: template params を取ってきて、そのままビルドできる / 書き換えられたものは入れない', async (page) => {
+  // 1回目は中身を書き換えて返す → ハッシュが合わないので入れない
+  let tamper = true;
+  await page.route('**/dist/templates/params.json', async (route) => {
+    const res = await route.fetch();
+    const body = await res.text();
+    await route.fulfill({ response: res, body: tamper ? body.replace('パラメータ管理', 'パラメータ管理X') : body });
+  });
+  await goto(page, '/pages/ide.html?kind=' + encodeURIComponent('プラグイン'));
+  await page.waitForFunction(() => window.ready || window.failed, null, { timeout: 90000 });
+  const r = await page.evaluate(async () => {
+    const ctx = window.__kintonePluginIDE;
+    ctx.confirm = async () => true;
+    const before = ctx.state.sourcePaths().sort().join(',');
+    await ctx.ide.commands.exec('template params').catch(() => {});
+    return { before, after: ctx.state.sourcePaths().sort().join(',') };
+  });
+  assert(r.before === r.after, `書き換えられたテンプレートを入れてしまった: ${r.after}`);
+  tamper = false;
+  const out = await page.evaluate(async () => {
+    const ctx = window.__kintonePluginIDE;
+    await ctx.ide.commands.exec('template params');
+    const files = ctx.state.sourcePaths().sort();
+    const r = await ctx.buildOnly({ prod: true });
+    return { files, zip: r?.contentsZip?.length ?? 0, name: r?.manifest?.name?.ja };
+  });
+  assert(out.files.includes('src/form.ts') && out.files.includes('image/icon.png') && !out.files.includes('template.json'), `ファイル: ${out.files.join(',')}`);
+  assert(out.zip > 30000 && out.name === 'パラメータ管理', `ビルド結果: ${JSON.stringify(out)}`);
+});
+
 await browser.close();
 server.close();
 const failed = results.filter(([, ok]) => !ok);

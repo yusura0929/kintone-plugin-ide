@@ -2,7 +2,9 @@
 // dist/kintone-plugin-ide.iife.js … 1ファイル版(fflate も中に入れる。window.KintonePluginIDE.setup(...) で使う)
 // 画面まわりのライブラリは、どちらも実行時に CDN から読む(src/deps.js)
 import * as esbuild from 'esbuild';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, relative } from 'node:path';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 // sandbox の iframe の中で動くビルド係(src/sandbox/runner.js)。先に1ファイルにして、文字列として本体に入れる
@@ -21,6 +23,23 @@ const virtualRunner = { name: 'sandbox-runner', setup(b) {
   b.onResolve({ filter: /^virtual:sandbox-runner$/ }, () => ({ path: 'runner', namespace: 'virtual' }));
   b.onLoad({ filter: /.*/, namespace: 'virtual' }, (a) => ({ contents: `export default ${JSON.stringify(a.path === 'bridge-runtime' ? runtimeCode : runnerCode)};`, loader: 'js' }));
 } };
+// テンプレート(templates/<name>/)を1つの JSON にまとめて dist/templates/ に置く。
+// IDE は `template <name>` で CDN から一度だけ取ってくる。取ったものは、ここで入れたハッシュと照合する
+const TEXT = /\.(json|ts|tsx|js|mjs|css|scss|html|md|svg|txt|svelte|vue|ya?ml)$/i;
+const walk = (d) => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
+const templates = {};
+mkdirSync('dist/templates', { recursive: true });
+for (const name of readdirSync('templates')) {
+  const dir = join('templates', name);
+  const meta = JSON.parse(readFileSync(join(dir, 'template.json'), 'utf8'));
+  const files = walk(dir).map((f) => relative(dir, f).split('\\').join('/')).filter((f) => f !== 'template.json').sort()
+    .map((f) => [f, TEXT.test(f) ? readFileSync(join(dir, f), 'utf8') : 'base64:' + readFileSync(join(dir, f)).toString('base64')]);
+  const json = JSON.stringify({ ...meta, files });
+  writeFileSync(`dist/templates/${name}.json`, json);
+  templates[name] = { title: meta.title, description: meta.description, kind: meta.kind, integrity: 'sha384-' + createHash('sha384').update(json).digest('base64') };
+  console.log(`template ${name}: ${files.length} files, ${(json.length / 1024).toFixed(1)} KB`);
+}
+
 const common = {
   entryPoints: ['src/index.js'],
   bundle: true,
@@ -30,6 +49,7 @@ const common = {
   banner: { js: `/* kintone-plugin-ide v${version} (src/ からビルド) */` },
   logLevel: 'info',
   loader: { '.d.ts': 'text' },
+  define: { __KPI_VERSION__: JSON.stringify(version), __KPI_TEMPLATES__: JSON.stringify(templates) },
   plugins: [virtualRunner],
 };
 const builds = [
