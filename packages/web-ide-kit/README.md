@@ -16,7 +16,7 @@ Most in-browser IDEs with a file tree and a terminal run Node.js through WebCont
 - Monaco's own UI in your language (`locale: 'ja'`, `'ko'`, `'zh-cn'`, `'de'`, …)
 
 ```js
-import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/index.js';
+import { createIDE, VFS } from 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.5.0/dist/index.js';
 
 const vfs = new VFS([
   ['package.json', JSON.stringify({ dependencies: { dayjs: '^1.11.0' } })],
@@ -41,7 +41,7 @@ The hashes (sha384) of the workers, the CSS and the TypeScript build used by the
 To check the kit itself too, use `dist/bundle.js` (the same code in one file, no chunks) and pin its hash (listed in `dist/integrity.json`):
 
 ```js
-const base = 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/';
+const base = 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.5.0/dist/';
 const res = await fetch(base + 'bundle.js', { integrity: 'sha384-…' }); // the browser rejects a different file
 const kit = await import(URL.createObjectURL(new Blob([await res.text()], { type: 'text/javascript' })));
 const ide = await kit.createIDE({ base, vfs });

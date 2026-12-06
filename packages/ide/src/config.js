@@ -22,7 +22,7 @@ export const CONFIG = {
   CDN: {
     // 画面(ツリー・エディタ・ターミナル)。1ファイル版(bundle.js)を、ハッシュを照合してから読む。
     // ワーカー・CSS・TypeScript は、web-ide-kit が中に持っているハッシュで照合する
-    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/bundle.js',
+    kit: 'https://cdn.jsdelivr.net/npm/web-ide-kit@0.5.0/dist/bundle.js',
     esbuild: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js',
     esbuildWasm: 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm',
     validator: 'https://esm.sh/@kintone/plugin-manifest-validator@12.0.1?bundle',
@@ -46,7 +46,7 @@ export const CONFIG = {
   },
   // 決めておいたハッシュ(npm の tarball の中身と同じ)。ここに無い CDN のファイルは、初めて読んだときのハッシュを覚えて照合する
   INTEGRITY: {
-    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.4.1/dist/bundle.js': 'sha384-pHva3FBpDTnlGoNoBP+tqVFl7F6ncPpDS/zIylzHZqV+sY+WMXjWOkLEmVZ11Za5',
+    'https://cdn.jsdelivr.net/npm/web-ide-kit@0.5.0/dist/bundle.js': 'sha384-pHva3FBpDTnlGoNoBP+tqVFl7F6ncPpDS/zIylzHZqV+sY+WMXjWOkLEmVZ11Za5',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esm/browser.min.js': 'sha384-+CyMCJ4nZ9j/iZ/jSUxUA0b1Lvk3ZgaROZEf+qwIYmpR93mFuB3CD/I+IlVtVZX1',
     'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.28.2/esbuild.wasm': 'sha384-LXWlRoaOEeKSTpaBIIIPakNu0LfqVAepfsBdBq2CVyQzlcNsk6F71JAjtmHHoIm4',
     'https://cdn.jsdelivr.net/npm/@kintone/dts-gen@10.0.0/kintone.d.ts': 'sha384-wUZhLtVsiIruEv4mSf4Su1WpFiNi547QSG8kNA1ATN1HO10NBlbTyRUVZfhhCDHh',
